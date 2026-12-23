@@ -39,6 +39,36 @@ Python 3.13 and the dependencies are installed into `.venv` on first run. Press 
 
 **Kite:** press `k` to log in through your browser. No API key is needed. For every order you type the symbol to confirm, and Kite then asks for approval in the browser. That one confirmation also covers a stop + target GTT, placed automatically when the buy fills. This only happens while the terminal is open and Kite is connected; Kite ends its login at 6 every morning, so press `k` again before the open. Until the journal says *Protected*, the shares have no stop. Pending live trades stay in the journal and are checked every few seconds against your Kite orders, positions and holdings, so a buy that filled while the terminal was closed gets its GTT when you reopen and connect, also on a later day. If the price is already past the stop or target, or the shares cannot be matched to the order, nothing is sent and a flashing red/yellow bar with a bell tells you what to do. Press `h` for your Kite positions and holdings with P&L next to our stop and target; the same red bar appears if a stop or target was reached but you still hold the shares, or if the GTT is gone. `d` deletes a journal row, and offers to cancel the order first if it is still in Kite. No language model takes part in orders. Tokens, limits and the trade journal stay in `~/.screenipy`.
 
+### What it looks like
+
+Prices and setups below are real market data for 23 Dec 2026. Every order, position, balance and P&L is **invented demo data** from a simulated Kite, and no stock shown is a recommendation.
+
+> Live GTT placement has so far been tested only against a simulated Kite, not with a real order. Check in Kite that your stop and target exist after your first fills.
+
+**Ranked setups, chart and trade plan.** Pick a stock on the left to see its candles, moving averages, volume and volume by price, with entry (E), stop (S) and target (T) drawn on the chart. The plan below shows the quantity, and the rupees you lose at the stop or make at the target. `w` switches to weekly, `+` `-` zoom, `[` `]` pan, `v` hides the volume profile and `e` edits the plan.
+
+![Terminal with a ranked list of setups on the left, a candlestick chart with volume profile on the right and a sized trade plan below it](screenshots/tui/main.png)
+
+**Why a stock is listed.** The *Why* tab shows each setup found with its entry and stop, which trend rules pass or fail, turnover, delivery percentage and RSI. The score only sorts the list; it is not a probability of success.
+
+![Why tab listing two setups, the trend rules that passed, turnover, delivery and RSI for one stock](screenshots/tui/why.png)
+
+**Confirm before anything is sent.** `b` shows the exact order, its planned loss and the stop + target GTT that follows the fill. You type the symbol to continue, then approve the buy in Kite. *(Demo order and balance.)*
+
+![Order confirmation dialog with quantity, trigger, order value, planned loss, stop and target, asking the user to type the symbol](screenshots/tui/confirm.png)
+
+**Journal with pending orders.** `j` lists paper and live trades, with unfinished live ones on top. `o` reopens the approval page, `x` cancels a waiting order, `g` retries a GTT that was not placed and `d` deletes a row. *(Demo trades.)*
+
+![Journal tab with one order awaiting approval, one working, one paper trade and two protected trades](screenshots/tui/journal.png)
+
+**Positions and P&L.** `h` shows your Kite positions and holdings with P&L before charges, next to the stop and target. Shares bought outside this app are listed too. *(Demo positions.)*
+
+![Positions tab with quantity, profit and loss, price, average, stop, target and status for three demo positions](screenshots/tui/positions.png)
+
+**Alert when an exit did not happen.** If a stop or target is reached during market hours but the shares are still in your account, a bar flashes red and yellow and the terminal bell rings. The app does not sell for you; exit in Kite. *(Demo position.)*
+
+![Red alert bar saying a stop was reached but 134 shares are still held because the GTT order did not fill](screenshots/tui/alert.png)
+
 **Does it work?** `./screenipy backtest` repeats the study. Over five years to December 2026 on current Nifty 500 members, 20-day returns relative to the average member were:
 
 | Stocks | Excess return | t | since Dec 2024 |
