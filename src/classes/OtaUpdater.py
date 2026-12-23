@@ -135,7 +135,7 @@ rm updater.sh
             '''
             _tag = OTAUpdater._parse_version(resp.json()['tag_name'])
             if _tag > now and not isDocker():
-                print(colorText.BOLD + colorText.FAIL + "[+] Executables are now DEPRECATED!\nFollow instructions given at https://github.com/pranjal-joshi/Screeni-py to switch to Docker.\n" + colorText.END)
+                print(colorText.BOLD + colorText.FAIL + f"[+] New Software update (v{resp.json()['tag_name']}) available!\nGet it from https://github.com/pranjal-joshi/Screeni-py/releases/latest\n" + colorText.END)
             elif _tag > now and isDocker():    # OTA not applicable if we're running in docker!
                 print(colorText.BOLD + colorText.FAIL + ('\n[+] New Software update (v%s) available.\n[+] Run `docker pull joshipranjal/screeni-py:latest` to update your docker to the latest version!\n' % (str(resp.json()['tag_name']))) + colorText.END)
                 print(colorText.BOLD + colorText.WARN + "[+] What's New in this Update?\n" + OTAUpdater.showWhatsNew() + colorText.END)

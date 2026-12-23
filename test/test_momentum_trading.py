@@ -511,6 +511,7 @@ def terminal(kite, monkeypatch):
                           pd.Timestamp("2026-12-23"), False, {})
     monkeypatch.setattr(module, "load_market", load)
     monkeypatch.setattr(module, "tick_sizes", lambda: {"GOOD": 0.1, "WEAK": 0.05})
+    monkeypatch.setattr(module, "latest_release", lambda: None)
     opened = []
 
     def open_url(url):
@@ -810,6 +811,30 @@ async def test_scan_failure_is_visible(terminal, monkeypatch):
     async with terminal.run_test(size=(120, 40)) as pilot:
         await until(pilot, lambda: "Scan failed: no network" in terminal.activity)
         assert not terminal.query_one("#loading").display
+
+
+@pytest.mark.parametrize("tag, expected", [("99.0", "99.0"), ("v99.0.1", "v99.0.1"), ("3.0.2", None), ("nightly", None)])
+def test_only_a_newer_release_is_announced(monkeypatch, tag, expected):
+    from tui import app as module
+    monkeypatch.setattr(module.requests, "get", lambda *_, **__: httpx.Response(200, json={"tag_name": tag}))
+    assert module.latest_release() == expected
+
+
+@pytest.mark.parametrize("width", [90, 140, 200])
+async def test_terminal_chart_shows_the_bought_trade_and_tables_fit(terminal, width):
+    async with terminal.run_test(size=(width, 44)) as pilot:
+        await until(pilot, lambda: terminal.current)
+        chart = terminal.query_one("#chart")
+        assert chart.data.levels[1].price == terminal.plan.stop
+        trade = terminal.desk.paper(build_plan("GOOD", 197.5, 200, 190, RiskSettings()))
+        terminal.journal.update(trade.id, status=FILLED, filled=trade.quantity, average=201.0)
+        terminal.action_journal()
+        terminal.show_journal()
+        await pilot.pause()
+        assert [level.price for level in chart.data.levels] == [trade.target, 190, 201.0]
+        assert terminal.query_one("#journal").virtual_size.width <= terminal.query_one("#journal").region.width
+        assert chart.region.width >= 40
+        assert "of Nifty 500 above 50d" in str(terminal.query_one("#status").render())
 
 
 def test_only_one_terminal_at_a_time(tmp_path, monkeypatch):

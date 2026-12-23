@@ -8,13 +8,17 @@ Screen { background: #0b0f14; }
 #loading Bar > .bar--bar, #loading Bar > .bar--indeterminate { color: #38bdf8; }
 #loading Bar > .bar--complete { color: #4ade80; }
 #count { width: auto; padding-left: 2; }
-#main { height: 1fr; }
-#left { width: 78; border-right: solid #1f2937; }
+#main { height: 1fr; grid-size: 2 2; grid-rows: 1fr 13; grid-gutter: 0; }
+.-wide #main { grid-columns: 78 1fr; }
+.-wide #left { row-span: 2; }
+.-medium #main { grid-columns: 78 1fr; }
+.-small #main { grid-columns: 1fr 1fr; }
+.-medium #tabs, .-small #tabs { column-span: 2; }
+#left { border-right: solid #1f2937; }
 #filter { height: 1; color: #9ca3af; }
 #results { height: 1fr; background: #0b0f14; scrollbar-size-vertical: 1; }
-#right { width: 1fr; }
-#chart { height: 1fr; min-height: 12; }
-#tabs { height: 13; }
+#chart { height: 1fr; }
+#tabs { height: 100%; }
 TabPane { padding: 0 1; }
 #plan { height: 1fr; }
 #form { width: 27; grid-size: 2; grid-columns: 13 1fr; grid-rows: 1; height: auto; padding: 1 0 0 0; }

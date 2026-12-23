@@ -1,10 +1,13 @@
 """Screeni-py momentum terminal: screen, study the chart, size the trade, then paper or Kite."""
 import contextlib
 import logging
+import os
+import sys
 import time
 import webbrowser
 from typing import Optional
 
+import requests
 from rich.text import Text
 from textual import on, work
 from textual.app import App, ComposeResult
@@ -13,6 +16,7 @@ from textual.containers import Grid, Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, DataTable, Footer, Input, Label, OptionList, ProgressBar, Static, TabbedContent, TabPane
 
+from classes.Changelog import VERSION
 from momentum.data import UNIVERSES, DataError, MarketData, load_market, now_ist
 from momentum.desk import LIVE, PAPER, Desk, NotYet, Position, TradeError, order_variety, tick_sizes
 from momentum.indicators import rs_ratings
@@ -58,6 +62,18 @@ also after a restart on a later day. A flashing red bar means shares have no sto
 
 [b]Leader[/b] = passes all six trend-template rules with RS of 70 or more.
 [b]Score[/b] sorts the list. It is not a probability of success."""
+
+
+def latest_release() -> Optional[str]:
+    """The newest published version if it is newer than this one. Sends nothing but the request itself."""
+    def parts(version: str) -> tuple:
+        return tuple(int(n) for n in version.lstrip("v").split("."))
+    try:
+        reply = requests.get("https://api.github.com/repos/pranjal-joshi/Screeni-py/releases/latest", timeout=10)
+        tag = reply.json()["tag_name"]
+        return tag if parts(tag) > parts(VERSION) else None
+    except (requests.RequestException, ValueError, KeyError, TypeError):
+        return None
 
 
 class Choose(ModalScreen[Optional[str]]):
@@ -167,6 +183,8 @@ class Limits(ModalScreen[Optional[RiskSettings]]):
 class Terminal(App):
     TITLE = "Screeni-py"
     CSS_PATH = "app.tcss"
+    # Tables need about 110 columns. Below the widest size the tabs span the window, under the list and chart.
+    HORIZONTAL_BREAKPOINTS = [(0, "-small"), (130, "-medium"), (192, "-wide")]
     ENABLE_COMMAND_PALETTE = False
     BINDINGS = [
         Binding("question_mark", "help", "Help"), Binding("r", "rescan", "Rescan"), Binding("u", "universe", "Universe"),
@@ -192,6 +210,7 @@ class Terminal(App):
         self.desk = Desk(self.journal, self.client)
         self.market: Optional[MarketData] = None
         self.regime: Optional[Regime] = None
+        self.scanned = universe         # what the figures on screen were computed from
         self.candidates: list[Candidate] = []
         self.listed: dict[str, Candidate] = {}
         self.current: Optional[Candidate] = None
@@ -203,6 +222,7 @@ class Terminal(App):
         self.activity = "Starting"
         self.busy = False
         self.polling = False
+        self.charted: Optional[tuple] = None    # the bought trade whose levels are on the chart
         self.trouble = ""               # why the last look at Kite failed
         self.told: dict[int, str] = {}  # what was already announced, per trade
         self.late_check = self.last_bell = self.positions_check = float("-inf")
@@ -220,28 +240,27 @@ class Terminal(App):
             yield Label("Starting", id="stage")
             yield ProgressBar(show_eta=False)
             yield Label(id="count")
-        with Horizontal(id="main"):
+        with Grid(id="main"):
             with Vertical(id="left"):
                 yield Static(id="filter")
                 yield DataTable(id="results", cursor_type="row", zebra_stripes=True)
-            with Vertical(id="right"):
-                yield Chart(id="chart")
-                with TabbedContent(id="tabs"):
-                    with TabPane("Trade plan", id="tab-plan"):
-                        with Horizontal(id="plan"):
-                            with Grid(id="form"):
-                                for name, label in (("entry", "Entry"), ("stop", "Stop"), ("target", "Target"),
-                                                    ("risk", "Risk ₹ or %"), ("quantity", "Quantity")):
-                                    yield Label(label)
-                                    yield Input(id=name, placeholder="auto" if name in ("target", "quantity") else "")
-                            yield Static(id="summary")
-                    with TabPane("Why", id="tab-why"):
-                        yield VerticalScroll(Static(id="why"))
-                    with TabPane("Journal", id="tab-journal"):
-                        yield DataTable(id="journal", cursor_type="row")
-                    with TabPane("Positions", id="tab-positions"):
-                        yield Static(id="total")
-                        yield DataTable(id="positions", cursor_type="row")
+            yield Chart(id="chart")
+            with TabbedContent(id="tabs"):
+                with TabPane("Trade plan", id="tab-plan"):
+                    with Horizontal(id="plan"):
+                        with Grid(id="form"):
+                            for name, label in (("entry", "Entry"), ("stop", "Stop"), ("target", "Target"),
+                                                ("risk", "Risk ₹ or %"), ("quantity", "Quantity")):
+                                yield Label(label)
+                                yield Input(id=name, placeholder="auto" if name in ("target", "quantity") else "")
+                        yield Static(id="summary")
+                with TabPane("Why", id="tab-why"):
+                    yield VerticalScroll(Static(id="why"))
+                with TabPane("Journal", id="tab-journal"):
+                    yield DataTable(id="journal", cursor_type="row")
+                with TabPane("Positions", id="tab-positions"):
+                    yield Static(id="total")
+                    yield DataTable(id="positions", cursor_type="row")
         yield Footer()
 
     def on_mount(self) -> None:
@@ -249,12 +268,13 @@ class Terminal(App):
         self.query_one("#journal", DataTable).add_columns(
             "Mode", "Symbol", "Qty", "Entry", "Stop", "Target", "Status", "P&L ₹", "Note")
         self.query_one("#positions", DataTable).add_columns(
-            "Symbol", "Qty", "P&L ₹", "P&L %", "Price", "Avg", "Stop", "Target", "Status", "Type")
+            "Symbol", "Qty", "P&L ₹", "P&L %", "Price", "Avg", "Stop", "Target", "Status")
         self.show_status()
         self.show_journal()
         self.show_positions()
         self.query_one("#results").focus()
         self.load()
+        self.check_version()
         self.set_interval(5, self.poll)
         self.set_interval(0.6, self.flash)
         if self.client.store.access_token():
@@ -277,7 +297,7 @@ class Terminal(App):
         if self.regime:
             color = {"Uptrend": UP, "Downtrend": DOWN}.get(self.regime.label, "#fbbf24")
             text.append(f"{self.regime.name} {self.regime.label}", f"bold {color}")
-            text.append(f" ({self.regime.breadth:.0f}% above 50d)  ")
+            text.append(f" · {self.regime.breadth:.0f}% of {self.scanned} above 50d  ")
         text.append("KITE ON" if self.client.connected else "KITE OFF", "bold #fbbf24" if self.client.connected else "dim")
         text.append(f"  {self.activity}", "dim")
         self.query_one("#status", Static).update(text)
@@ -330,6 +350,13 @@ class Terminal(App):
         self.activity = message
         self.show_status()
 
+    @work(thread=True, group="version")
+    def check_version(self) -> None:
+        tag = latest_release()
+        if tag and not self.closing():
+            self.call_from_thread(self.notify, "Get it from github.com/pranjal-joshi/Screeni-py/releases",
+                                  title=f"Version {tag} is available", timeout=20)
+
     # -- scanning ----------------------------------------------------------------------------
 
     @work(thread=True, exclusive=True, group="scan")
@@ -359,7 +386,7 @@ class Terminal(App):
             logging.getLogger(__name__).warning("tick sizes unavailable: %s", exc)
             ticks = {}
         if not worker.is_cancelled:
-            self.call_from_thread(self.loaded, market, candidates, regime, ratings, ticks)
+            self.call_from_thread(self.loaded, market, candidates, regime, ratings, ticks, universe)
 
     def show_progress(self, stage: str, done: int, total: int) -> None:
         """Steps that cannot be counted (total of 1) show a moving bar instead of a made-up percentage."""
@@ -378,10 +405,11 @@ class Terminal(App):
         self.report(f"Scan failed: {exc}{kept}")
         self.notify(str(exc), title="Scan failed", severity="error", timeout=12)
 
-    def loaded(self, market: MarketData, candidates: list[Candidate], regime: Regime, ratings: dict, ticks: dict) -> None:
+    def loaded(self, market: MarketData, candidates: list[Candidate], regime: Regime, ratings: dict, ticks: dict,
+               universe: str) -> None:
         self.query_one("#loading").display = False
         self.market, self.candidates, self.regime, self.ratings = market, candidates, regime, ratings
-        self.ticks = ticks or self.ticks
+        self.ticks, self.scanned = ticks or self.ticks, universe
         state = "live, volume projected" if market.live else "end of day"
         self.report(f"{market.asof:%d %b %Y} ({state}) · {market.quality.summary()}")
         if not self.ticks:
@@ -486,6 +514,10 @@ class Terminal(App):
         kind = f"Buy when it reaches {plan.entry:,.2f}, up to {plan.limit:,.2f}" if plan.order_type == "SL" else \
             f"Buy at {plan.limit:,.2f} or lower"
         text.append(f"{kind}\n", "dim")
+        held = self.held_trade()
+        if held:
+            text.append(f"Chart shows your {held.mode.lower()} trade: bought {held.average or held.entry:,.2f}, "
+                        f"stop {held.stop:,.2f}, target {held.target:,.2f}\n", "#fbbf24")
         text.append(f"Size set by {plan.limited_by} · charges ~₹{plan.costs:,.0f} included\n", "dim")
         for block in plan.blocks:
             text.append(f"✕ {block}\n", f"bold {DOWN}")
@@ -494,15 +526,25 @@ class Terminal(App):
         summary.update(text)
         self.show_chart()
 
+    def held_trade(self) -> Optional[Trade]:
+        """The trade already bought in the selected stock, real before paper: its levels matter, not a new plan's."""
+        bought = [t for t in self.journal.all() if self.current and t.symbol == self.current.symbol
+                  and t.status in (FILLED, PROTECTED)]
+        return next((t for t in bought if t.mode == LIVE), bought[0] if bought else None)
+
     def show_chart(self) -> None:
-        candidate, setup = self.current, self.setup_of(self.current)
-        levels = [Level(self.plan.target, "T ", TARGET), Level(self.plan.stop, "S ", STOP),
-                  Level(self.plan.entry, "E ", ENTRY)] if self.plan else []
+        candidate, setup, held = self.current, self.setup_of(self.current), self.held_trade()
+        levels = []
+        if held or self.plan:
+            target, stop, price, name = (held.target, held.stop, held.average or held.entry, "B ") if held else \
+                (self.plan.target, self.plan.stop, self.plan.entry, "E ")
+            levels = [Level(target, "T ", TARGET), Level(stop, "S ", STOP), Level(price, name, ENTRY)]
         dates = candidate.bars.index
         marks = [m for c in setup.contractions for m in ((dates[c.peak_at], c.peak, True), (dates[c.low_at], c.low, False))]
         chart = self.query_one("#chart", Chart)
         pan, same = chart.pan, chart.data is not None and chart.data.title == candidate.symbol
         chart.data = ChartData(candidate.symbol, candidate.bars, levels, marks)
+        self.charted = held and (held.id, held.average, held.stop, held.target)
         if same:
             chart.pan = pan
 
@@ -550,6 +592,9 @@ class Terminal(App):
         elif table.row_count:
             table.move_cursor(row=min(row, table.row_count - 1))
         self.show_alert()
+        held = self.current and self.held_trade()
+        if self.current and self.charted != (held and (held.id, held.average, held.stop, held.target)):
+            self.recalculate()
 
     def selected_trade(self) -> Optional[Trade]:
         table = self.query_one("#journal", DataTable)
@@ -638,12 +683,14 @@ class Terminal(App):
         for p in self.positions:
             color = "" if p.profit is None else UP if p.profit >= 0 else DOWN
             cost = abs(p.average * p.quantity) if p.average else 0
+            name = p.symbol if p.product in ("", "CNC") else f"{p.symbol} {p.product}"
             table.add_row(
-                Text(p.symbol, "bold"), f"{p.quantity:,}", Text(f"{p.profit:+,.0f}" if p.profit is not None else "–", color),
+                Text(name, "bold"), f"{p.quantity:,}", Text(f"{p.profit:+,.0f}" if p.profit is not None else "–", color),
                 Text(f"{p.profit / cost:+.1%}" if p.profit is not None and cost else "–", color),
                 number(p.price) if p.price else "–", number(p.average) if p.average else "–",
                 number(p.stop) if p.stop else "–", number(p.target) if p.target else "–",
-                Text(p.state, f"bold {DOWN}" if p.alarm or p.state == "NO STOP" else "#fbbf24" if p.warning else ""), p.product)
+                Text(p.state, f"bold {DOWN}" if p.alarm or p.state == "NO STOP" else
+                     "#fbbf24" if p.warning else ""))
         if table.row_count:
             table.move_cursor(row=min(row, table.row_count - 1))
         known = [p.profit for p in self.positions if p.profit is not None]
@@ -1001,7 +1048,18 @@ def main() -> None:
     import argparse
     parser = argparse.ArgumentParser(prog="screenipy tui", description="Momentum terminal")
     parser.add_argument("--universe", default="Nifty 500", choices=list(UNIVERSES))
+    parser.add_argument("--version", action="version", version=VERSION)
+    parser.add_argument("--self-test", action="store_true", help="check this installation and exit")
     args = parser.parse_args()
+    if getattr(sys, "frozen", False) and "LD_LIBRARY_PATH_ORIG" in os.environ:
+        # Packaged Linux builds change this for themselves; the browser they open for Kite must not inherit it.
+        os.environ["LD_LIBRARY_PATH"] = os.environ["LD_LIBRARY_PATH_ORIG"]
+    elif getattr(sys, "frozen", False):
+        os.environ.pop("LD_LIBRARY_PATH", None)
+    if args.self_test:
+        from tui.selftest import main as self_test
+        self_test()
+        return
     lock = only_copy()
     # Anything printed to the terminal would corrupt the display.
     logging.basicConfig(filename=home() / "tui.log", level=logging.WARNING, force=True,

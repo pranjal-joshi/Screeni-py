@@ -117,13 +117,19 @@ def render_chart(data: ChartData, width: int, height: int, step: int = 2, pan: i
     text = Text(no_wrap=True, end="")
     change = (bars["Close"].iloc[-1] / bars["Close"].iloc[-2] - 1) * 100 if len(bars) > 1 else 0.0
     last = bars.iloc[-1]
-    header = Text(no_wrap=True, end="")
-    header.append(f" {data.title} ", "bold")
-    header.append(f"{bars.index[-1]:%d %b}  O {last['Open']:,.2f} H {last['High']:,.2f} L {last['Low']:,.2f} ", DIM)
-    header.append(f"C {last['Close']:,.2f} {change:+.2f}%  ", UP if change >= 0 else DOWN)
-    for name, color in AVERAGES:
-        if name in bars:
-            header.append(f"── {name} ", color)
+    # Drop decoration first, then the day's range, so that no label is ever cut in half
+    for line, day_range in (("── ", True), ("", True), ("", False)):
+        header = Text(no_wrap=True, end="")
+        header.append(f" {data.title} ", "bold")
+        header.append(f"{bars.index[-1]:%d %b}  ", DIM)
+        if day_range:
+            header.append(f"O {last['Open']:,.2f} H {last['High']:,.2f} L {last['Low']:,.2f} ", DIM)
+        header.append(f"C {last['Close']:,.2f} {change:+.2f}%  ", UP if change >= 0 else DOWN)
+        for name, color in AVERAGES:
+            if name in bars and (day_range or header.cell_len + len(name) < width):
+                header.append(f"{line}{name} ", color)
+        if header.cell_len <= width:
+            break
     header.truncate(width, pad=True)
     text.append_text(header)
     text.append("\n")
