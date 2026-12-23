@@ -5,7 +5,7 @@
  *  Description         :   Automated Test Script for the classic Screenipy
 
  The screens run on saved, made-up prices (saved_prices.py), so they are quick, do not depend on the
- day's market, and check which stock is found. Two tests at the end check the live data sources.
+ day's market, and check which stock is found. The tests at the end use live sources.
 '''
 
 
@@ -26,6 +26,7 @@ import screenipy
 from classes.Changelog import VERSION, changelog
 from classes.ParallelProcessing import StockConsumer
 from classes.Utility import tools as Utility
+from momentum.data import DataError, nse_get
 
 
 class ThreadConsumer(StockConsumer):
@@ -124,9 +125,19 @@ def test_if_release_version_increamented():
     assert parse_version(VERSION) > parse_version(release.json()['tag_name'])
 
 
-def test_live_sources():
-    fetcher = Fetcher.tools(screenipy.configManager)
-    codes = fetcher.fetchStockCodes(1)
+def test_live_nse_list():
+    try:
+        nse_get('/content/indices/ind_nifty50list.csv')
+    except DataError as error:
+        # NSE turns GitHub's servers away; anywhere else this is a real failure
+        if os.environ.get('GITHUB_ACTIONS') and 'HTTP 403' in str(error):
+            pytest.skip(str(error))
+        raise
+    codes = Fetcher.tools(screenipy.configManager).fetchStockCodes(1)
     assert len(codes) >= 48 and 'RELIANCE' in codes
-    data, _ = fetcher.fetchStockData('SBIN', '300d', '1d', None, None, None, 1, backtestDate=datetime.date.today())
+
+
+def test_live_yahoo_prices():
+    data, _ = Fetcher.tools(screenipy.configManager).fetchStockData(
+        'SBIN', '300d', '1d', None, None, None, 1, backtestDate=datetime.date.today())
     assert len(data) > 280 and {'Open', 'High', 'Low', 'Close', 'Volume'} <= set(data.columns)
