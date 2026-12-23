@@ -22,6 +22,7 @@ changelog = colorText.BOLD + '[ChangeLog]\n' + colorText.END + colorText.BLUE + 
 9. Fixed the update check, which always failed on an OtaUpdater/OTAUpdater typo.
 10. Fixed loading of the AI agents library in Docker and uv environments, and a failed update check no longer stops the GUI.
 11. Stand-alone downloads of the momentum terminal for Windows, macOS and Linux. It is also in the Docker image (--tui).
+12. Removed menu entries for features dropped in 3.0 (Nifty prediction, Similar Stocks, Lorentzian). They ran a scan that did not do what they said.
 
 [3.0.2]
 1. Fixed _load_real_agents() import dance - removed fragile site.getsitepackages() hack, use direct sys.path manipulation.

@@ -91,9 +91,7 @@ def initExecution():
           '[+] Select an Index for Screening: ' + colorText.END)
     print(colorText.BOLD + '''
      W > Screen stocks from my own Watchlist
-     N > Nifty Prediction using Artifical Intelligence (Use for Gap-Up/Gap-Down/BTST/STBT)
      E > Live Index Scan : 5 EMA for Intraday
-     S > Search for Similar Stocks (forming Similar Chart Pattern)
 
      0 > Screen stocks by the stock names (NSE Stock Code)
      1 > Nifty 50               2 > Nifty Next 50           3 > Nifty 100
@@ -109,9 +107,10 @@ def initExecution():
         print(colorText.END, end='')
         if tickerOption == '':
             tickerOption = 12
-        # elif tickerOption == 'W' or tickerOption == 'w' or tickerOption == 'N' or tickerOption == 'n' or tickerOption == 'E' or tickerOption == 'e':
         elif not tickerOption.isnumeric():
             tickerOption = tickerOption.upper()
+            if tickerOption not in ('W', 'E'):
+                raise ValueError
         else:
             tickerOption = int(tickerOption)
             if(tickerOption < 0 or tickerOption > 16):
@@ -128,7 +127,7 @@ def initExecution():
         Utility.tools.clearScreen()
         return initExecution()
 
-    if tickerOption == 'N' or tickerOption == 'E':
+    if tickerOption == 'E':
         return tickerOption, 0
 
     if tickerOption and tickerOption != 'W':
@@ -294,7 +293,7 @@ def main(testing=False, testBuild=False, downloadOnly=False, execute_inputs:list
               "[+] Press any key to Exit!" + colorText.END)
         sys.exit(0)
 
-    if tickerOption == 'W' or tickerOption == 'N' or tickerOption == 'E' or (tickerOption >= 0 and tickerOption < 17):
+    if tickerOption == 'W' or tickerOption == 'E' or (tickerOption >= 0 and tickerOption < 17):
         configManager.getConfig(ConfigManager.parser)
         try:
             if tickerOption == 'W':

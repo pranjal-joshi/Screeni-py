@@ -263,11 +263,10 @@ class tools:
     4 > Screen for Reversal at Moving Average (Bullish Reversal)
     5 > Screen for Volume Spread Analysis (Bullish VSA Reversal)
     6 > Screen for Narrow Range (NRx) Reversal
-    7 > Screen for Reversal using Lorentzian Classifier (Machine Learning based indicator)
     8 > Screen for Reversal using RSI MA Crossing
     0 > Cancel
 [+] Select option: """ + colorText.END))
-            if resp >= 0 and resp <= 8:
+            if resp >= 0 and resp <= 8 and resp != 7:     # 7 was Lorentzian Classification, removed in 3.0
                 if resp == 4:
                     try:
                         maLength = int(input(colorText.BOLD + colorText.WARN +
@@ -284,12 +283,6 @@ class tools:
                         return resp, maLength
                     except ValueError:
                         print(colorText.BOLD + colorText.FAIL + '\n[!] Invalid Input! NR timeframe should be single integer value!\n' + colorText.END)
-                        raise ValueError
-                elif resp == 7:
-                    try:
-                        return resp, 1
-                    except ValueError:
-                        print(colorText.BOLD + colorText.FAIL + '\n[!] Invalid Input! Select valid Signal Type!\n' + colorText.END)
                         raise ValueError
                 elif resp == 8:
                     maLength = 9

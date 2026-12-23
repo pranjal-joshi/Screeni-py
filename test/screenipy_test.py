@@ -101,6 +101,21 @@ def test_menu_choices_and_real_worker_processes(screen):
     assert screen(['QUIET', 'BREAKOUT'], typed=['5', '2'], processes=True) == ['BREAKOUT']
 
 
+@pytest.mark.parametrize('letter', ['N', 's', 'x'])
+def test_removed_and_unknown_letters_are_refused(mocker, capsys, letter):
+    mocker.patch('screenipy.sleep')
+    mocker.patch('builtins.input', side_effect=[letter, '5', '2'])
+    assert screenipy.initExecution() == (5, 2)
+    assert 'enter a valid numeric option' in capsys.readouterr().out
+
+
+def test_removed_reversal_is_refused_and_the_rest_keep_their_numbers(mocker):
+    answers = {'7': (None, None), '1': (1, None), '8': (8, 9)}
+    for typed, expected in answers.items():
+        mocker.patch('builtins.input', return_value=typed)
+        assert Utility.promptReversalScreening() == expected
+
+
 def test_stock_without_prices_is_named(screen, capsys):
     assert screen(['MISSING', 'BREAKOUT'], [5, 2, '']) == ['BREAKOUT']
     assert 'Not screened, no price data: MISSING' in capsys.readouterr().out
