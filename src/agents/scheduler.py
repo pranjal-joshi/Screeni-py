@@ -152,7 +152,8 @@ class AgentScheduler:
             async with httpx.AsyncClient(timeout=10.0) as client:
                 resp = await client.get(url)
                 status_code = resp.status_code
-                ok = resp.status_code < 400
+                # 401 is Kite's normal answer to a caller without a token, so it proves the server is up
+                ok = resp.status_code < 400 or resp.status_code == 401
                 latency_ms = (datetime.now() - start).total_seconds() * 1000
         except Exception as e:
             logger.warning(f"Heartbeat failed for {url}: {e}")

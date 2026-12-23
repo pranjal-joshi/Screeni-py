@@ -176,6 +176,13 @@ class tools:
             with open(cache_file, 'rb') as f:
                 try:
                     stockData = pickle.load(f)
+                    # Caches built before v3.1 hold ~200 candles for a 300d period, which silently
+                    # disables the Stage-2 check and the 200 MA. Download those again.
+                    candles = max((len(v['index']) for v in stockData.values()), default=0)
+                    if candles < 0.9 * configManager.getPeriodNumeric():
+                        print(colorText.BOLD + colorText.WARN +
+                          "[+] Ignoring stock cache with too few candles, fetching fresh data." + colorText.END)
+                        return
                     print(colorText.BOLD + colorText.GREEN +
                           "[+] Automatically Using Cached Stock Data due to After-Market hours!" + colorText.END)
                     for stock in stockData:
@@ -299,7 +306,7 @@ class tools:
     1 > Screen for Bullish Inside Bar (Flag) Pattern
     2 > Screen for Bearish Inside Bar (Flag) Pattern
     3 > Screen for the Confluence (50 & 200 MA/EMA)
-    4 > Screen for VCP (Experimental)
+    4 > Screen for VCP (Minervini - Tightening Contractions with Volume Dry-up)
     5 > Screen for Buying at Trendline (Ideal for Swing/Mid/Long term)
     0 > Cancel
 [+] Select option: """ + colorText.END))

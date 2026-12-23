@@ -361,6 +361,7 @@ def main(testing=False, testBuild=False, downloadOnly=False, execute_inputs:list
                   configManager, fetcher, screener, candlePatterns, stock, newlyListedOnly, downloadOnly, vectorSearch, isDevVersion, backtestDate)
                  for stock in listStockCodes]
 
+        skippedStocks = []
         tasks_queue = multiprocessing.JoinableQueue()
         results_queue = multiprocessing.Queue()
 
@@ -380,7 +381,9 @@ def main(testing=False, testBuild=False, downloadOnly=False, execute_inputs:list
             for item in items:
                 tasks_queue.put(item)
                 result = results_queue.get()
-                if result is not None:
+                if isinstance(result, str):
+                    skippedStocks.append(result)
+                elif result is not None:
                     screenResults = pd.concat([screenResults, pd.DataFrame([result[0]])], ignore_index=True)
                     saveResults = pd.concat([saveResults, pd.DataFrame([result[1]])], ignore_index=True)
                     if testing or (testBuild and len(screenResults) > 2):
@@ -399,7 +402,9 @@ def main(testing=False, testBuild=False, downloadOnly=False, execute_inputs:list
                 with alive_bar(numStocks, bar=bar, spinner=spinner) as progressbar:
                     while numStocks:
                         result = results_queue.get()
-                        if result is not None:
+                        if isinstance(result, str):
+                            skippedStocks.append(result)
+                        elif result is not None:
                             screenResults = pd.concat([screenResults, pd.DataFrame([result[0]])], ignore_index=True)
                             saveResults = pd.concat([saveResults, pd.DataFrame([result[1]])], ignore_index=True)
                         numStocks -= 1
@@ -475,6 +480,9 @@ def main(testing=False, testBuild=False, downloadOnly=False, execute_inputs:list
 
         print(colorText.BOLD + colorText.GREEN +
                   f"[+] Found {len(screenResults)} Stocks." + colorText.END)
+        if skippedStocks:
+            print(colorText.BOLD + colorText.WARN +
+                  f"[+] Not screened, no price data: {', '.join(sorted(skippedStocks))}" + colorText.END)
         if configManager.cacheEnabled and not Utility.tools.isTradingTime() and not testing and not Utility.tools.isBacktesting(backtestDate=backtestDate):
             print(colorText.BOLD + colorText.GREEN +
                   "[+] Caching Stock Data for future use, Please Wait... " + colorText.END, end='')

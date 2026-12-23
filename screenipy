@@ -1,0 +1,55 @@
+#!/bin/bash
+# Screeni-py launcher. Sets up Python 3.13 and dependencies with uv on first use.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")"
+ROOT=$PWD
+
+usage() {
+    cat <<'TEXT'
+Usage: ./screenipy [command]
+
+  tui          Momentum terminal: screen, chart, size and trade (default)
+               Options: --universe "Nifty 200"
+  cli          Classic menu-driven screener
+  gui          Classic browser interface, on this computer only
+  kite-login   Log in to Kite without opening the terminal
+  backtest     Re-run the study behind the momentum setups
+  test         Run the offline tests
+TEXT
+}
+
+command=${1:-tui}
+[ $# -gt 0 ] && shift
+case "$command" in
+    -h|--help|help) usage; exit 0 ;;
+    tui|cli|gui|kite-login|backtest|test) ;;
+    *) usage; exit 1 ;;
+esac
+
+if ! command -v uv >/dev/null; then
+    # Finder starts scripts without the shell's PATH.
+    export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
+fi
+if ! command -v uv >/dev/null; then
+    echo "uv is required. Install it with: brew install uv" >&2
+    exit 1
+fi
+
+# Fast when nothing changed. Offline, an environment that already exists still works.
+sync=(uv sync --frozen --quiet --no-install-project --group dev)
+if ! "${sync[@]}"; then
+    [ -x .venv/bin/python ] || { echo "Could not install dependencies." >&2; exit 1; }
+    echo "Could not refresh dependencies; using the existing environment." >&2
+fi
+PY="$ROOT/.venv/bin/python"
+export PYTHONPATH="$ROOT/src"
+
+case "$command" in
+    tui) exec "$PY" -m tui.app "$@" ;;
+    kite-login) exec "$PY" -m momentum.kite ;;
+    backtest) exec "$PY" -W ignore tools/backtest_momentum.py "$@" ;;
+    test) cd test; exec "$PY" -m pytest -q --ignore=screenipy_test.py "$@" ;;
+    cli) cd src; unset SCREENIPY_GUI; exec "$PY" screenipy.py "$@" ;;
+    gui) cd src; export SCREENIPY_GUI=TRUE
+         exec "$PY" -m streamlit run streamlit_app.py --server.port=8501 --server.address=127.0.0.1 "$@" ;;
+esac

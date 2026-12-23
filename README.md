@@ -22,6 +22,37 @@
 **Screenipy** is an advanced stock screener to find potential breakout stocks from NSE and tell its possible breakout values. It also helps to find the stocks that are consolidating and may breakout, or the particular chart patterns that you're looking for specifically to make your decisions.
 Screenipy is totally customizable and it can screen stocks with the settings that you have provided.
 
+## Momentum Terminal (macOS / Linux)
+
+Screens a universe, shows candles with volume and volume profile, sizes the trade from the rupees you are willing to lose, then records a paper trade or sends the order to Zerodha Kite.
+
+```bash
+brew install uv      # once, if you do not have uv
+./screenipy          # or double-click Screenipy.command in Finder
+```
+
+Python 3.13 and the dependencies are installed into `.venv` on first run. Press `?` inside for all keys. `./screenipy cli` and `./screenipy gui` start the classic interfaces.
+
+**Setups:** VCP, 50-day breakout, pocket pivot, EMA pullback and squeeze. By default only *leaders* are listed: stocks passing all six trend-template rules with relative strength of 70 or more in the chosen universe.
+
+**Sizing:** set capital and limits with `s`. Quantity is the smallest allowed by risk per trade (`1%` or `1500` rupees, charges included), position size, total open risk, available cash and liquidity.
+
+**Kite:** press `k` to log in through your browser. No API key is needed. For every order you type the symbol to confirm, and Kite then asks for approval in the browser. That one confirmation also covers a stop + target GTT, placed automatically when the buy fills. This only happens while the terminal is open and Kite is connected; Kite ends its login at 6 every morning, so press `k` again before the open. Until the journal says *Protected*, the shares have no stop. Pending live trades stay in the journal and are checked every few seconds against your Kite orders, positions and holdings, so a buy that filled while the terminal was closed gets its GTT when you reopen and connect, also on a later day. If the price is already past the stop or target, or the shares cannot be matched to the order, nothing is sent and a flashing red/yellow bar with a bell tells you what to do. Press `h` for your Kite positions and holdings with P&L next to our stop and target; the same red bar appears if a stop or target was reached but you still hold the shares, or if the GTT is gone. `d` deletes a journal row, and offers to cancel the order first if it is still in Kite. No language model takes part in orders. Tokens, limits and the trade journal stay in `~/.screenipy`.
+
+**Does it work?** `./screenipy backtest` repeats the study. Over five years to December 2026 on current Nifty 500 members, 20-day returns relative to the average member were:
+
+| Stocks | Excess return | t | since Dec 2024 |
+| :--- | ---: | ---: | ---: |
+| Leaders, any setup or none | +0.93% | 3.6 | +0.48% |
+| VCP + leader | +1.13% | 2.3 | +0.52% |
+| Squeeze + leader | +0.96% | 1.4 | +0.69% |
+| Breakout + leader | +0.93% | 0.2 | +0.94% |
+| EMA pullback + leader | +0.80% | 1.8 | +0.20% |
+| Pocket pivot + leader | +0.25% | 0.7 | +0.37% |
+| VCP rule before v3.1 | -0.41% | -1.8 | -0.12% |
+
+Most of the edge comes from the leader filter, not from the pattern. Simulated trades with these stops won 34-46% of the time, and since December 2024 most setups lost money after costs. Using today's index members overstates past returns. Treat the list as a shortlist to study, not as signals to follow.
+
 ## How to use? (New Version - GUI Based)
 
 [![Screeni-py - Detailed Installation Guide](https://markdown-videos-api.jorgenkh.no/url?url=https%3A%2F%2Fyoutu.be%2F2HMN0ac4H20)](https://youtu.be/2HMN0ac4H20)

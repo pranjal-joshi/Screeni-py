@@ -1,0 +1,35 @@
+Screen { background: #0b0f14; }
+#status { height: 1; background: #111827; }
+#alert { height: auto; max-height: 5; background: #7f1d1d; color: #ffffff; text-style: bold; display: none; }
+#alert.-urgent.-lit { background: #facc15; color: #000000; }
+#loading { height: 1; background: #111827; padding: 0 1; }
+#stage { width: 28; }
+#loading ProgressBar, #loading Bar { width: 1fr; }
+#loading Bar > .bar--bar, #loading Bar > .bar--indeterminate { color: #38bdf8; }
+#loading Bar > .bar--complete { color: #4ade80; }
+#count { width: auto; padding-left: 2; }
+#main { height: 1fr; }
+#left { width: 78; border-right: solid #1f2937; }
+#filter { height: 1; color: #9ca3af; }
+#results { height: 1fr; background: #0b0f14; scrollbar-size-vertical: 1; }
+#right { width: 1fr; }
+#chart { height: 1fr; min-height: 12; }
+#tabs { height: 13; }
+TabPane { padding: 0 1; }
+#plan { height: 1fr; }
+#form { width: 27; grid-size: 2; grid-columns: 13 1fr; grid-rows: 1; height: auto; padding: 1 0 0 0; }
+#form Input, #limits Input { height: 1; border: none; padding: 0 1; background: #1f2937; }
+#form Input:focus, #limits Input:focus { background: #374151; }
+#summary { width: 1fr; padding: 1 0 0 2; }
+#journal, #positions { height: 1fr; background: #0b0f14; }
+#total { height: 1; }
+ModalScreen { align: center middle; background: #000000 60%; }
+.dialog { width: 92; max-width: 96%; height: auto; max-height: 90%; padding: 1 2; border: round #38bdf8; background: #111827; }
+.dialog OptionList { height: auto; max-height: 16; background: #111827; border: none; }
+.dialog Input { margin-top: 1; }
+.tall { height: auto; }
+.heading { text-style: bold; margin-bottom: 1; }
+.warn { color: #fbbf24; margin-top: 1; }
+#limits { grid-size: 2; grid-columns: 30 1fr; grid-rows: 1; grid-gutter: 1 0; height: auto; }
+#limits Input { margin: 0; }
+.buttons { height: 3; margin-top: 1; }

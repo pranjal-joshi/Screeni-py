@@ -7,9 +7,20 @@
 
 from classes.ColorText import colorText
 
-VERSION = "3.0.2"
+VERSION = "3.1.0"
 
 changelog = colorText.BOLD + '[ChangeLog]\n' + colorText.END + colorText.BLUE + '''
+[3.1.0]
+1. New momentum terminal (./screenipy): ranked setups, candles with volume profile, position sizing, paper trades and Kite orders.
+2. Fixed VCP: a sorting bug made it accept pullbacks that were widening. It now requires tightening pullbacks and volume dry-up.
+3. Fixed history length: '300d' fetched ~200 candles, which silently disabled the Stage-2 filter and the Newly Listed filter.
+4. Stage-2 filter now uses Minervini's 30% above the 52-week low instead of 100%.
+5. Trend no longer depends on the share's price level. RSI screening honours ranges outside 30-70. Momentum Gainer no longer needs 3 gap-ups.
+6. NSE lists fall back to a second official host, with timeouts, and skip DUMMY placeholders.
+7. Fixed Kite MCP connection (Kite now needs OAuth). AI agents get read-only Kite tools and can never place orders.
+8. Stocks hit by Yahoo rate limits are retried and, failing that, listed as not screened instead of vanishing.
+9. Fixed the update check, which always failed on an OtaUpdater/OTAUpdater typo.
+
 [3.0.2]
 1. Fixed _load_real_agents() import dance - removed fragile site.getsitepackages() hack, use direct sys.path manipulation.
 2. Fixed OtaUpdater crash with semver versions like "3.0.1" (float() ValueError).
