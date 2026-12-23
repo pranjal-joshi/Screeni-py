@@ -1,182 +1,110 @@
 # Project             :   Screenipy
 # Author              :   Pranjal Joshi
 # Created             :   30/04/2021
-# Description         :   Workflow for building screenipy on pushing a tag
+# Description         :   Workflow for a new release: Docker images and stand-alone momentum terminal
+#
+# Pushing a version tag such as 3.1.0 publishes. Nothing is published unless the tag matches the
+# version in the code, the tests pass and every platform builds and passes its self-test.
 
 name: Screenipy Build - New Release
 
 on:
   push:
-    #branches: [ pre-main ]
     tags:
       - '*'
 
+permissions:
+  contents: read
+
 jobs:
 
-  # Job for builing packages
-  Build-Executables:
-    name: Build Packages
+  Verify:
+    name: Check version and tests
     runs-on: ubuntu-latest
-    needs: Docker-Build
-    # runs-on: ${{ matrix.os }}
-    # strategy:
-    #   matrix:
-    #     include:
-    #       - os: windows-latest
-    #         TARGET: Windows
-    #         CMD_BUILD: |
-    #           pyinstaller --onefile --icon=src\icon.ico src\screenipy.py  --hidden-import cmath --hidden-import talib.stream --hidden-import numpy --hidden-import pandas --hidden-import alive-progress --hidden-import alive_progress --hidden-import chromadb
-    #         DEP_BUILD: |
-    #           python -m pip install --upgrade pip
-    #           echo Installing TA-lib...
-    #           cd .github/dependencies/
-    #           echo %cd%
-    #           pip install TA_Lib-0.4.19-cp39-cp39-win_amd64.whl
-    #           cd ..
-    #           cd ..
-    #           python -m pip install --upgrade pip
-    #           pip install -r requirements.txt
-    #         TEST_BUILD: |
-    #           ./dist/screenipy.exe --testbuild
-    #           exit $?
-    #         OUT_PATH: .\dist\screenipy.exe
-    #         FILE_NAME: screenipy.exe
-          
-    #       - os: ubuntu-20.04
-    #         TARGET: Linux
-    #         CMD_BUILD: |
-    #           pyinstaller --onefile --icon=src/icon.ico src/screenipy.py  --hidden-import cmath --hidden-import talib.stream --hidden-import numpy --hidden-import pandas --hidden-import alive-progress --hidden-import alive_progress --hidden-import chromadb
-    #           mv /home/runner/work/Screeni-py/Screeni-py/dist/screenipy /home/runner/work/Screeni-py/Screeni-py/dist/screenipy.bin
-    #           chmod +x /home/runner/work/Screeni-py/Screeni-py/dist/screenipy.bin
-    #         DEP_BUILD: |
-    #           cd .github/dependencies/
-    #           pwd
-    #           tar -xzf ta-lib-0.4.0-src.tar.gz
-    #           cd ta-lib/
-    #           ./configure --prefix=/usr
-    #           make
-    #           sudo make install
-    #           cd /home/runner/work/Screeni-py/Screeni-py/
-    #           python -m pip install --upgrade pip
-    #           pip install -r requirements.txt
-    #           pip install ta-lib==0.4.24
-    #         TEST_BUILD: |
-    #           /home/runner/work/Screeni-py/Screeni-py/dist/screenipy.bin --testbuild
-    #           exit $?
-    #         OUT_PATH: /home/runner/work/Screeni-py/Screeni-py/dist/screenipy.bin
-    #         FILE_NAME: screenipy.bin
+    outputs:
+      version: ${{ steps.version.outputs.version }}
 
-    #       - os: macos-latest
-    #         TARGET: MacOS
-    #         CMD_BUILD: |
-    #           pyinstaller --onefile --windowed --icon=src/icon.ico src/screenipy.py  --hidden-import cmath --hidden-import talib.stream --hidden-import numpy --hidden-import pandas --hidden-import alive-progress --hidden-import alive_progress --hidden-import chromadb
-    #           mv /Users/runner/work/Screeni-py/Screeni-py/dist/screenipy /Users/runner/work/Screeni-py/Screeni-py/dist/screenipy.run
-    #         DEP_BUILD: |
-    #           brew install ta-lib
-    #           python -m pip install --upgrade pip
-    #           pip install -r requirements.txt
-    #           pip install ta-lib==0.4.24
-    #         TEST_BUILD: |
-    #           /Users/runner/work/Screeni-py/Screeni-py/dist/screenipy.run --testbuild
-    #           exit $?
-    #         OUT_PATH: /Users/runner/work/Screeni-py/Screeni-py/dist/screenipy.run
-    #         FILE_NAME: screenipy.run
-          
     steps:
-      - uses: actions/checkout@v4
+    - uses: actions/checkout@v6
 
-      - name: Get the GitHub Tag version
-        id: get_version
-        shell: bash
-        run: echo ::set-output name=VERSION::${GITHUB_REF/refs\/tags\//}
+    - name: Compare the tag with the version in the code
+      id: version
+      run: |
+        code=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' src/classes/Changelog.py)
+        project=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)
+        if [ "${GITHUB_REF_NAME#v}" != "$code" ] || [ "$project" != "$code" ]; then
+          echo "::error::Tag $GITHUB_REF_NAME, Changelog.py $code and pyproject.toml $project must be the same version"
+          exit 1
+        fi
+        echo "version=$code" >> "$GITHUB_OUTPUT"
 
-      # - name: Set up Python 3.9.4
-      #   uses: actions/setup-python@v2
-      #   with:
-      #     python-version: 3.9.4
+    - name: Install uv
+      uses: astral-sh/setup-uv@v8.1.0
+      with:
+        python-version: '3.13'
 
-      # - name: Load Cache for Linux Dependencies
-      #   uses: actions/cache@v2
-      #   if: startsWith(runner.os, 'Linux')
-      #   with:
-      #     path: |
-      #       /usr/include/ta-lib
-      #       /usr/bin/ta-lib-config
-      #     key: ${{ runner.os }}-talib
-      #     restore-keys: |
-      #       ${{ runner.os }}-talib
+    - name: Run the tests
+      run: |
+        uv sync --frozen --group dev
+        cd test && uv run --no-sync pytest -v
 
-      # - name: Install dependencies for ${{ matrix.TARGET }}
-      #   run: ${{ matrix.DEP_BUILD }}
-
-      # - name: Build for ${{ matrix.TARGET }}
-      #   run: ${{ matrix.CMD_BUILD }}
-
-      # - name: Test Built Binary for ${{ matrix.TARGET }}
-      #   shell: bash
-      #   run: ${{ matrix.TEST_BUILD }}
-      #   continue-on-error: false
-
-      # - name: Save Binaries as Artifacts
-      #   uses: actions/upload-artifact@v2
-      #   with:
-      #     name: ${{ matrix.FILE_NAME }}
-      #     path: ${{ matrix.OUT_PATH }}
-
-      - name: Read release.md
-        id: read_release
-        shell: bash
-        run: |
-          r=$(cat src/release.md)
-          r="${r//'%'/'%25'}"
-          r="${r//$'\n'/'%0A'}"
-          r="${r//$'\r'/'%0D'}"
-          echo "::set-output name=RELEASE_BODY::$r"
-
-      - name: Upload Binaries to Release
-        uses: svenstaro/upload-release-action@v2
-        with:
-          repo_token: ${{ secrets.GITHUB_TOKEN }}
-          file: README.md
-          asset_name: README.md
-          tag: ${{ github.ref }}
-          release_name: Screenipy - v${{ steps.get_version.outputs.VERSION }}
-          body: |
-            ${{ steps.read_release.outputs.RELEASE_BODY }}
-          overwrite: true
+  Build-TUI:
+    needs: Verify
+    uses: ./.github/workflows/workflow-tui.yml
 
   Docker-Build:
     name: Build and Release Docker Multi-Arch images
     runs-on: ubuntu-latest
+    needs: [Verify, Build-TUI]
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v6
 
       # Setup hardware emulator using QEMU
     - name: Set up QEMU
-      uses: docker/setup-qemu-action@v3
+      uses: docker/setup-qemu-action@v4
 
       # Setup Docker Buildx for multi-arch images
     - name: Set up Docker Buildx
-      uses: docker/setup-buildx-action@v3
+      uses: docker/setup-buildx-action@v4
 
     - name: Login to Docker Hub
-      uses: docker/login-action@v3
+      uses: docker/login-action@v4
       with:
         username: ${{ secrets.DOCKERHUB_USERNAME }}
         password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-    - name: Get tag version
-      id: version
-      run: |
-        VER=$(grep 'VERSION = ' src/classes/Changelog.py | awk -F'"' '{print $2}')
-        echo "VERSION=$VER" >> $GITHUB_ENV
-
-    - name: Streamlit Build and Push
-      uses: docker/build-push-action@v6
+    - name: Build and Push
+      uses: docker/build-push-action@v7
       with:
         context: .
         platforms: linux/amd64, linux/arm64
         push: true
-        tags: joshipranjal/screeni-py:latest, joshipranjal/screeni-py:${{ env.VERSION }}
+        tags: joshipranjal/screeni-py:latest, joshipranjal/screeni-py:${{ needs.Verify.outputs.version }}
 
+  Publish-Release:
+    name: Publish the GitHub release
+    runs-on: ubuntu-latest
+    needs: [Verify, Docker-Build]
+    permissions:
+      contents: write
+
+    steps:
+    - uses: actions/checkout@v6
+
+    - uses: actions/download-artifact@v8
+      with:
+        pattern: tui-*
+        path: files
+        merge-multiple: true
+
+    - name: Create the release
+      env:
+        GH_TOKEN: ${{ github.token }}
+        VERSION: ${{ needs.Verify.outputs.version }}
+      run: |
+        ls -l files
+        [ "$(ls files | wc -l)" -eq 5 ] || { echo "::error::Expected 5 downloads"; exit 1; }
+        (cd files && sha256sum * > SHA256SUMS.txt)
+        gh release create "$GITHUB_REF_NAME" files/* --verify-tag \
+          --title "Screenipy - v$VERSION" --notes-file src/release.md

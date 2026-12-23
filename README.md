@@ -22,16 +22,28 @@
 **Screenipy** is an advanced stock screener to find potential breakout stocks from NSE and tell its possible breakout values. It also helps to find the stocks that are consolidating and may breakout, or the particular chart patterns that you're looking for specifically to make your decisions.
 Screenipy is totally customizable and it can screen stocks with the settings that you have provided.
 
-## Momentum Terminal (macOS / Linux)
+## Momentum Terminal (Windows / macOS / Linux)
 
 Screens a universe, shows candles with volume and volume profile, sizes the trade from the rupees you are willing to lose, then records a paper trade or sends the order to Zerodha Kite.
 
+**Download:** from version 3.1.0, the [latest release](https://github.com/pranjal-joshi/Screeni-py/releases/latest) has stand-alone builds that need no Python. Unpack the file for your system and run `screenipy-tui` (`screenipy-tui.exe` on Windows). See [INSTALLATION.md](INSTALLATION.md) for the warning that macOS or Windows may show first.
+
+**Or from source**, with [uv](https://docs.astral.sh/uv/) installed (`brew install uv`, or `winget install astral-sh.uv` on Windows):
+
+| | Terminal | Classic menu | Classic browser app |
+| :-- | :-- | :-- | :-- |
+| macOS / Linux | `./screenipy` | `./screenipy cli` | `./screenipy gui` |
+| Windows | `screenipy.cmd` | `screenipy.cmd cli` | `screenipy.cmd gui` |
+
+On macOS you can also double-click `Screenipy.command`. Python 3.13 and the dependencies are installed into `.venv` on first run.
+
+**Or in Docker**, for screening and paper trades. Kite login needs a browser on the same machine, so it does not work inside a container:
+
 ```bash
-brew install uv      # once, if you do not have uv
-./screenipy          # or double-click Screenipy.command in Finder
+docker run -it -v screenipy-data:/root/.screenipy --entrypoint /bin/bash joshipranjal/screeni-py:latest -c "run_screenipy.sh --tui"
 ```
 
-Python 3.13 and the dependencies are installed into `.venv` on first run. Press `?` inside for all keys. `./screenipy cli` and `./screenipy gui` start the classic interfaces.
+Use a terminal at least 130 columns wide; on Windows, Windows Terminal. Press `?` inside for all keys.
 
 **Setups:** VCP, 50-day breakout, pocket pivot, EMA pullback and squeeze. By default only *leaders* are listed: stocks passing all six trend-template rules with relative strength of 70 or more in the chosen universe.
 
@@ -67,7 +79,7 @@ Prices and setups below are real market data for 23 Dec 2026. Every order, posit
 
 **Alert when an exit did not happen.** If a stop or target is reached during market hours but the shares are still in your account, a bar flashes red and yellow and the terminal bell rings. The app does not sell for you; exit in Kite. *(Demo position.)*
 
-![Red alert bar saying a stop was reached but 134 shares are still held because the GTT order did not fill](screenshots/tui/alert.png)
+![Red alert bar saying a stop was reached but some shares are still held because the GTT order did not fill](screenshots/tui/alert.png)
 
 **Does it work?** `./screenipy backtest` repeats the study. Over five years to December 2026 on current Nifty 500 members, 20-day returns relative to the average member were:
 
