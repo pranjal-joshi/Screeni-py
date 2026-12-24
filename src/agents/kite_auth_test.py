@@ -1,8 +1,8 @@
 """
-Interactive Kite auth + agent query script.
+Runs one agent query with live Kite data. Log in first: ./screenipy kite-login
 Run with: uv run python src/agents/kite_auth_test.py
 """
-import sys, os, re, logging, warnings
+import sys, os, logging, warnings
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 logging.basicConfig(level=logging.WARNING)
 warnings.filterwarnings('ignore')
@@ -14,19 +14,6 @@ from agents.screeni_agent import ScreeniAgent
 print("Connecting to Kite MCP (session will stay open)...")
 session = get_or_create_session()
 print("Connected:", session.is_connected)
-
-url_text = session.get_login_url()
-url_match = re.search(r'https://kite\.zerodha\.com/connect/login\S+', url_text)
-login_url = url_match.group(0) if url_match else url_text
-
-print()
-print("=" * 70)
-print("KITE LOGIN URL (copy into browser):")
-print(login_url)
-print("=" * 70)
-print()
-print("The session is ALIVE. Log in to Zerodha in your browser, then come back here.")
-input("Press ENTER after completing the login...")
 
 print()
 print("Building agent with live Kite session...")

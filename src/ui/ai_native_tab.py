@@ -163,10 +163,11 @@ def _get_kite_session():
             sess = KiteMCPSession(kite_cfg['url'])
             sess.start()
             st.session_state['_kite_mcp_session'] = sess
-            st.session_state['_kite_authenticated'] = False
+            st.session_state['_kite_authenticated'] = True
         except Exception:
             st.session_state.pop('_kite_mcp_session', None)
-            return None
+            st.session_state['_kite_authenticated'] = False
+            raise
     return sess
 
 
@@ -565,38 +566,13 @@ def _render_kite_auth_compact():
             st.rerun()
         return
 
-    pending_url = st.session_state.get('_kite_pending_login_url')
-    if pending_url:
-        st.markdown(f"[🔓 Login to Kite]({pending_url})")
-        st.caption("Click link, log in, then:")
-        c1, c2 = st.columns(2)
-        if c1.button("✅ Done", key='kite_confirm_login', use_container_width=True):
-            st.session_state['_kite_authenticated'] = True
-            st.session_state.pop('_kite_pending_login_url', None)
-            st.rerun()
-        if c2.button("🔄", key='kite_refresh_link', use_container_width=True):
-            st.session_state.pop('_kite_pending_login_url', None)
-            st.session_state.pop('_kite_mcp_session', None)
-            st.rerun()
-        return
-
-    st.caption("Real-time quotes & orders")
+    st.caption("Live quotes and portfolio, read-only")
     if st.button("🔗 Connect", key='kite_connect_btn', use_container_width=True):
         with st.spinner("Connecting…"):
             try:
-                sess = _get_kite_session()
-                if sess is None:
-                    st.error("Connect failed.")
+                if _get_kite_session() is None:
+                    st.error("Kite is disabled in screenipy.yaml.")
                     return
-                login_url_text = sess.get_login_url()
-                import re
-                m = re.search(
-                    r'https://kite\.zerodha\.com/connect/login[^\s\)\"\']+',
-                    login_url_text,
-                )
-                st.session_state['_kite_pending_login_url'] = (
-                    m.group(0) if m else login_url_text
-                )
                 st.rerun()
             except Exception as e:
                 st.error(f"Kite error: {e}")

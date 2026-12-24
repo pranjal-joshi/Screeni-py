@@ -1,14 +1,9 @@
 """
 KiteMCPSession — persistent Kite MCP session manager.
 
-The Kite MCP login flow requires the MCP session to stay open between:
-  1. Calling the `login` tool (which returns a browser URL)
-  2. The user completing browser auth
-  3. Subsequent tool calls (get_ltp, get_quotes, etc.)
-
-This module manages a background thread + event loop that keeps the MCP
-server connected across multiple agent invocations, so the session_id
-in the login URL remains valid until the user completes auth.
+Uses the OAuth token stored by `./screenipy kite-login` (or by the TUI), and gives
+agents read-only tools. A background thread + event loop keeps the MCP server
+connected across multiple agent invocations.
 """
 import asyncio
 import logging
@@ -16,6 +11,8 @@ import threading
 from typing import Optional
 
 logger = logging.getLogger(__name__)
+
+READ_ONLY_TOOLS = ("portfolio", "market", "mutual_funds", "help")
 
 _SESSION_LOCK = threading.Lock()
 _SESSION: Optional["KiteMCPSession"] = None
@@ -98,8 +95,15 @@ class KiteMCPSession:
             MCPServerStreamableHttp = _mcp_mod.MCPServerStreamableHttp
             MCPServerStreamableHttpParams = _mcp_mod.MCPServerStreamableHttpParams
 
+            # Kite requires OAuth. The login happens once, in momentum.kite, and is shared.
+            from momentum.kite import TokenStore
+            token = TokenStore().access_token()
+            if not token:
+                raise RuntimeError("Not logged in to Kite. Run ./screenipy kite-login, then connect again.")
             self._server = MCPServerStreamableHttp(
-                MCPServerStreamableHttpParams({'url': self.url})
+                MCPServerStreamableHttpParams({'url': self.url, 'headers': {'Authorization': f'Bearer {token}'}}),
+                # A language model must never reach orders, GTTs or alert-triggered baskets.
+                tool_filter=_mcp_mod.create_static_tool_filter(allowed_tool_names=list(READ_ONLY_TOOLS)),
             )
             await self._server.connect()
             self._connected = True
@@ -130,28 +134,6 @@ class KiteMCPSession:
     def server(self):
         """The live MCPServerStreamableHttp instance (for passing to Agent)."""
         return self._server
-
-    def get_login_url(self) -> Optional[str]:
-        """
-        Call the Kite `login` MCP tool synchronously and return the URL.
-        The session stays open so the session_id in the URL remains valid.
-        """
-        if not self._connected or not self._loop:
-            raise RuntimeError("Session not connected. Call start() first.")
-        future = asyncio.run_coroutine_threadsafe(self._call_login(), self._loop)
-        return future.result(timeout=30)
-
-    async def _call_login(self) -> str:
-        """Invoke the MCP login tool and extract the URL from the response."""
-        try:
-            result = await self._server.call_tool("login", {})
-            # CallToolResult has a .content list of TextContent items
-            if result.content:
-                return result.content[0].text
-            return str(result)
-        except Exception as e:
-            logger.error(f"Kite login tool call failed: {e}")
-            raise
 
     def run_agent_query(self, agent, query: str, sql_session=None) -> str:
         """

@@ -1,11 +1,11 @@
 #!/bin/bash
 variable_name="SCREENIPY_GUI"
 
-cd src
+if [ -d src ]; then cd src; fi
 
 # Check if the script was provided with at least one argument
 if [ $# -lt 1 ]; then
-    echo "Usage: $0 [--gui|--cli]"
+    echo "Usage: $0 [--gui|--cli|--tui]"
     exit 1
 fi
 
@@ -19,7 +19,11 @@ elif [ "$1" = "--cli" ]; then
 	unset "SCREENIPY_GUI"
     echo "Starting in CLI mode..."
     python3 screenipy.py
+elif [ "$1" = "--tui" ]; then
+    # Docker's default terminal type has too few colours for the chart
+    export TERM=xterm-256color COLORTERM=truecolor
+    exec python3 -m tui.app "${@:2}"
 else
-    echo "Invalid argument. Usage: $0 [--gui|--cli]"
+    echo "Invalid argument. Usage: $0 [--gui|--cli|--tui]"
     exit 1
 fi

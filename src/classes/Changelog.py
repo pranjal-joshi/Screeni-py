@@ -7,19 +7,29 @@
 
 from classes.ColorText import colorText
 
-VERSION = "3.02"
+VERSION = "3.1.0"
 
 changelog = colorText.BOLD + '[ChangeLog]\n' + colorText.END + colorText.BLUE + '''
-[3.02]
+[3.1.0]
+1. New momentum terminal (./screenipy): ranked setups, candles with volume profile, position sizing, paper trades and Kite orders.
+2. Fixed VCP: a sorting bug made it accept pullbacks that were widening. It now requires tightening pullbacks and volume dry-up.
+3. Fixed history length: '300d' fetched ~200 candles, which silently disabled the Stage-2 filter and the Newly Listed filter.
+4. Stage-2 filter now uses Minervini's 30% above the 52-week low instead of 100%.
+5. Trend no longer depends on the share's price level. RSI screening honours ranges outside 30-70. Momentum Gainer no longer needs 3 gap-ups.
+6. NSE lists fall back to a second official host, with timeouts, and skip DUMMY placeholders.
+7. Fixed Kite MCP connection (Kite now needs OAuth). AI agents get read-only Kite tools and can never place orders.
+8. Stocks hit by Yahoo rate limits are retried and, failing that, listed as not screened instead of vanishing.
+9. Fixed the update check, which always failed on an OtaUpdater/OTAUpdater typo.
+10. Fixed loading of the AI agents library in Docker and uv environments, and a failed update check no longer stops the GUI.
+11. Stand-alone downloads of the momentum terminal for Windows, macOS and Linux. It is also in the Docker image (--tui).
+12. Removed menu entries for features dropped in 3.0 (Nifty prediction, Similar Stocks, Lorentzian). They ran a scan that did not do what they said.
+
+[3.0.2]
 1. Fixed _load_real_agents() import dance - removed fragile site.getsitepackages() hack, use direct sys.path manipulation.
-2. Fixed OTAUpdater crash with semver versions like "3.0.1" (float() ValueError).
+2. Fixed OtaUpdater crash with semver versions like "3.0.1" (float() ValueError).
 3. Fixed Styler.applymap deprecation warning → Styler.map.
 4. Fixed use_container_width deprecation warning → width parameter.
 5. Fixed ai_provider/ai_remember_key Session State API conflict (removed redundant default value params).
-6. Fixed OTAUpdater typo (OtaUpdater → OTAUpdater).
-7. Fixed _load_real_agents() fallback for Docker/uv managed venvs.
-8. Fixed exception-proof splash clear in check_updates().
-9. Changed version format to "3.02" for float() compatibility in CI test.
 
 [3.0.1]
 1. Fixed import shadowing conflict between local src/agents/ and openai-agents package.

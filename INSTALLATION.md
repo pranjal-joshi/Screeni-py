@@ -2,32 +2,45 @@
 
 This is a troubleshooting guide for installing [Screenipy](https://github.com/pranjal-joshi/Screeni-py) on your computer.
 
-## For MacOS
+## Momentum terminal: stand-alone download
 
-### One Time Configuration
+Get the file for your system from the [latest release](https://github.com/pranjal-joshi/Screeni-py/releases/latest). It needs no Python.
 
-1. Download the executable from the [Latest Release](https://github.com/pranjal-joshi/Screeni-py/releases/latest)
-2. Open `Terminal` from `Applications > Utility > Terminal`
-3. Execute following commands in the terminal (Commands are **Case Sensitive**)
+| System | File |
+| :-- | :-- |
+| Windows 10/11 (x64) | `screenipy-tui-<version>-windows-x64.zip` |
+| macOS 14 or newer, Apple Silicon (M1 and later) | `screenipy-tui-<version>-macos-arm64.tar.gz` |
+| macOS 14 or newer, Intel | `screenipy-tui-<version>-macos-x64.tar.gz` |
+| Linux x64 / arm64 (Ubuntu 22.04, Debian 12 or newer) | `screenipy-tui-<version>-linux-x64.tar.gz` / `-linux-arm64.tar.gz` |
+
+These builds are **not signed** with a paid Apple or Microsoft certificate, so the system may warn you. Download only from the release page above, and compare the file with `SHA256SUMS.txt` there: `shasum -a 256 <file>` on macOS, `sha256sum <file>` on Linux, `Get-FileHash <file>` in PowerShell. If you prefer no warnings, run from source instead.
+
+The first start can take half a minute while the system checks the files.
+
+### Windows
+
+1. Right-click the `.zip`, choose **Extract All**.
+2. Open the `screenipy-tui` folder in Windows Terminal and run `.\screenipy-tui.exe`.
+3. If SmartScreen appears and the checksum matched, choose **More info**, then **Run anyway**.
+
+### macOS
+
+```bash
+cd ~/Downloads
+tar xzf screenipy-tui-*-macos-*.tar.gz
+xattr -dr com.apple.quarantine screenipy-tui     # only after the checksum matched
+./screenipy-tui/screenipy-tui
 ```
-cd Downloads                 # Navigate to Downloads folder
-chmod +x screenipy.run       # Apply Execute permission to the file
+
+### Linux
+
+```bash
+tar xzf screenipy-tui-*-linux-*.tar.gz
+./screenipy-tui/screenipy-tui
 ```
 
-4. Right click on 'screenipy.run' and select option `Open with > Utilities > Terminal`. (Select All applications if `Terminal` is frozen)
-5. You may get **Developer not Verified** error as follow:
+Settings, the trade journal and your Kite login stay in `.screenipy` in your home folder, so a new version can simply replace the old folder. If something looks broken, run it with `--self-test`.
 
-![Error](https://user-images.githubusercontent.com/6128978/119251001-95214580-bbc1-11eb-8484-e07ba33730dc.PNG)
+## Everything else
 
-6.Click on the **`?`** Icon. The following prompt will appear on the right bottom of your screen.
-
-![Prompt](https://user-images.githubusercontent.com/6128978/119251025-c39f2080-bbc1-11eb-8103-9f0d267ff4e4.PNG)
-
-7. Click on `Open General Pane for me` option.
-8. This will open following **Security and Privacy** window.
-9. Click on **`Open Anyway`** Button to grant executable permission for the Screenipy. (Enter your password if prompted)
-
-![Allow](https://user-images.githubusercontent.com/6128978/119251073-11b42400-bbc2-11eb-9a15-7ebb6fec1c66.PNG)
-
-10. Close the window.
-11. Now double click on `screenipy.run` file to use the application.
+The classic screener and browser app run [in Docker](README.md) or [from source](README.md#momentum-terminal-windows--macos--linux).

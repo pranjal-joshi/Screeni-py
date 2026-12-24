@@ -47,6 +47,7 @@ class tools:
 
     def setConfig(self, parser, default=False, showFileCreatedText=True):
         if default:
+            parser.remove_section('config')     # already there if a config was read before
             parser.add_section('config')
             parser.set('config', 'period', self.period)
             parser.set('config', 'daysToLookback', str(self.daysToLookback))
