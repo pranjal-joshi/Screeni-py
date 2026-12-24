@@ -532,6 +532,7 @@ def terminal(kite, monkeypatch):
     monkeypatch.setattr(module, "load_market", load)
     monkeypatch.setattr(module, "tick_sizes", lambda: {"GOOD": 0.1, "WEAK": 0.05})
     monkeypatch.setattr(module, "latest_release", lambda: None)
+    monkeypatch.setattr(module.kite_cli, "supported", lambda: False)        # k goes straight to the browser login
     opened = []
 
     def open_url(url):
@@ -539,7 +540,7 @@ def terminal(kite, monkeypatch):
         if "/authorize" in url:
             browser(url)
     app = module.Terminal(kite_url=kite.url, open_url=open_url)
-    app.client.timeout = 2
+    app.client.mcp.timeout = 2
     app.opened = opened
     kite.price = 197.5
     return app
@@ -590,6 +591,43 @@ async def test_terminal_sizes(terminal, size):
         await pilot.press("question_mark")
         await pilot.press("escape", "s")
         await pilot.press("escape")
+
+
+@pytest.mark.parametrize("size", [(80, 24), (170, 46)])
+async def test_terminal_buy_table_matches_what_is_sent(terminal, kite, size):
+    from textual.widgets import Input
+    kite.remembered = True
+
+    def lines():
+        return ["".join(part.text for part in strip) for strip in terminal.screen._compositor.render_strips()]
+
+    def row(name):
+        return next(line for line in lines() if f" {name} " in line)
+
+    async with terminal.run_test(size=size) as pilot:
+        await until(pilot, lambda: terminal.current)
+        await pilot.press("k")
+        await until(pilot, lambda: terminal.client.connected and any(n == "portfolio" for n, _ in kite.requests))
+        await pilot.press("b")
+        await until(pilot, lambda: len(terminal.screen_stack) == 2)
+        await pilot.pause()
+        plan = terminal.make_plan(LIVE, price=kite.price, cash=kite.cash)
+        assert f"BUY {plan.quantity} GOOD" in "".join(lines())
+        assert f"{plan.limit:,.2f}" in row("ENTRY") and f"{plan.value:,.0f}" in row("ENTRY")
+        assert f"-{plan.risk:,.0f}" in row("STOP") and f"+{plan.reward:,.0f}" in row("TARGET")
+        shown = row("STOP"), row("TARGET")
+        field = terminal.screen.query_one(Input)
+        box = field.parent.region
+        assert field.has_focus and box.bottom <= size[1] and field.region.bottom < box.bottom   # not cut off
+        assert any(line.strip(" │▊▎").startswith("GOOD") for line in lines()[field.region.y:field.region.bottom])
+        await type_text(pilot, "good")
+        await pilot.press("enter")
+        await until(pilot, lambda: kite.orders)
+        kite.fill(average=plan.limit)
+        await until(pilot, lambda: kite.gtts, 15)
+        sent = kite.gtts[0]["args"]
+        for line, leg in zip(shown, ("lower", "upper")):
+            assert f"{sent[leg + '_trigger_value']:,.2f}" in line and f"{sent[leg + '_limit_price']:,.2f}" in line
 
 
 async def test_terminal_live_order_needs_the_typed_symbol(terminal, kite):
@@ -888,3 +926,29 @@ def test_only_one_terminal_at_a_time(tmp_path, monkeypatch):
         only_copy()
     first.close()
     only_copy().close()
+
+
+async def test_terminal_live_price_moves_the_last_candle(terminal, kite, monkeypatch):
+    from tui import app as module
+    monkeypatch.setattr(module, "now_ist", noon)
+    async with terminal.run_test(size=(170, 46)) as pilot:
+        await until(pilot, lambda: terminal.current)
+        chart = terminal.query_one("#chart")
+        assert "LIVE" not in chart.render().plain           # not connected
+        await pilot.press("k")
+        kite.price = 198.7
+        await until(pilot, lambda: "● LIVE" in chart.render().plain and "C 198.70" in chart.render().plain)
+        assert terminal.current.price == 197.5              # the setup and plan stay on the scanned day
+        kite.price = 199.1
+        await until(pilot, lambda: "C 199.10" in chart.render().plain)
+        kite.traded = "2026-12-22"                          # a holiday: Kite repeats the last session
+        await until(pilot, lambda: "LIVE" not in chart.render().plain)
+        kite.traded = "2026-12-23"
+        await until(pilot, lambda: "LIVE" in chart.render().plain)
+        monkeypatch.setattr(module, "now_ist", lambda: noon().replace(hour=16))
+        await until(pilot, lambda: "LIVE" not in chart.render().plain)
+        await pilot.press("i", "left")
+        assert chart.has_focus and chart.cursor
+        await pilot.press("escape")
+        await pilot.pause()
+        assert chart.cursor is None and terminal.query_one("#results").has_focus

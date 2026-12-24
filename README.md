@@ -49,7 +49,17 @@ Use a terminal at least 130 columns wide; on Windows, Windows Terminal. Press `?
 
 **Sizing:** set capital and limits with `s`. Quantity is the smallest allowed by risk per trade (`1%` or `1500` rupees, charges included), position size, total open risk, available cash and liquidity.
 
-**Kite:** press `k` to log in through your browser. No API key is needed. For every order you type the symbol to confirm, and Kite then asks for approval in the browser. That one confirmation also covers a stop + target GTT, placed automatically when the buy fills. This only happens while the terminal is open and Kite is connected; Kite ends its login at 6 every morning, so press `k` again before the open. An older login can still show your account while Kite refuses new GTTs; the red bar then asks for a new login and the GTT is placed after it. Until the journal says *Protected*, the shares have no stop. Pending live trades stay in the journal and are checked every few seconds against your Kite orders, positions and holdings, so a buy that filled while the terminal was closed gets its GTT when you reopen and connect, also on a later day. If the price is already past the stop or target, or the shares cannot be matched to the order, nothing is sent and a flashing red/yellow bar with a bell tells you what to do. Press `h` for your Kite positions and holdings with P&L next to our stop and target; the same red bar appears if a stop or target was reached but you still hold the shares, or if the GTT is gone. `d` deletes a journal row, and offers to cancel the order first if it is still in Kite. No language model takes part in orders. Tokens, limits and the trade journal stay in `~/.screenipy`.
+**Kite:** press `k` and choose how to connect. No API key is needed.
+
+| | Kite CLI (first choice) | Browser (Kite MCP, the fallback) |
+|---|---|---|
+| Log in | User ID, password and 2FA code, typed into Zerodha's own program | On Kite's page in your browser |
+| Before a buy is placed | You type the symbol. **Kite does not ask again** | You type the symbol, then approve it on Kite's page |
+| When Kite refuses | Shows Kite's reason | Often no reason |
+
+[Kite CLI](https://github.com/zerodha/kite-cli) is Zerodha's program. The first time, one tested version is downloaded from its release page to `~/.screenipy/bin` and checked against its published checksum. If Kite CLI is not logged in at start, a browser login from the same day is used instead. A request that failed on one is never repeated on the other.
+
+For every order you type the symbol to confirm. That one confirmation also covers a stop + target GTT, placed automatically when the buy fills. This only happens while the terminal is open and Kite is connected; Kite ends its login at 6 every morning, so press `k` again before the open. An older login can still show your account while Kite refuses new GTTs; the red bar then says so, and the GTT is placed after a new login. Until the journal says *Protected*, the shares have no stop. Pending live trades stay in the journal and are checked every few seconds against your Kite orders, positions and holdings, so a buy that filled while the terminal was closed gets its GTT when you reopen and connect, also on a later day. If the price is already past the stop or target, or the shares cannot be matched to the order, nothing is sent and a flashing red/yellow bar with a bell tells you what to do. Press `h` for your Kite positions and holdings with P&L next to our stop and target; the same red bar appears if a stop or target was reached but you still hold the shares, or if the GTT is gone. `d` deletes a journal row, and offers to cancel the order first if it is still in Kite. No language model takes part in orders. Tokens, limits and the trade journal stay in `~/.screenipy`.
 
 ### What it looks like
 
@@ -57,7 +67,7 @@ Prices and setups below are real market data for 23 Dec 2026. Every order, posit
 
 > Placing the stop + target GTT has worked on a real Kite account, but no real one has triggered yet. After every fill, check in Kite that both exist.
 
-**Ranked setups, chart and trade plan.** Pick a stock on the left to see its candles, moving averages, volume and volume by price, with entry (E), stop (S) and target (T) drawn on the chart. The plan below shows the quantity, and the rupees you lose at the stop or make at the target. `w` switches to weekly, `+` `-` zoom, `[` `]` pan, `v` hides the volume profile and `e` edits the plan.
+**Ranked setups, chart and trade plan.** Pick a stock on the left to see its candles, moving averages, volume and volume by price, with entry (E), stop (S) and target (T) drawn on the chart. The plan below shows the quantity, and the rupees you lose at the stop or make at the target. The mouse wheel zooms, dragging moves through time and hovering shows a candle's prices; with keys, `+` `-` zoom, `[` `]` pan and `i` reads candles with the arrows. The last candle moves with Kite's price in market hours while you are connected. `w` switches to weekly, `v` hides the volume profile, `t` picks one setup type and `e` edits the plan.
 
 ![Terminal with a ranked list of setups on the left, a candlestick chart with volume profile on the right and a sized trade plan below it](screenshots/tui/main.png)
 
@@ -65,7 +75,7 @@ Prices and setups below are real market data for 23 Dec 2026. Every order, posit
 
 ![Why tab listing two setups, the trend rules that passed, turnover, delivery and RSI for one stock](screenshots/tui/why.png)
 
-**Confirm before anything is sent.** `b` shows the exact order, its planned loss and the stop + target GTT that follows the fill. You type the symbol to continue, then approve the buy in Kite. *(Demo order and balance.)*
+**Confirm before anything is sent.** `b` shows the exact order, its planned loss and the stop + target GTT that follows the fill. You type the symbol to continue; with the browser connection you then also approve the buy in Kite. *(Demo order and balance.)*
 
 ![Order confirmation dialog with quantity, trigger, order value, planned loss, stop and target, asking the user to type the symbol](screenshots/tui/confirm.png)
 

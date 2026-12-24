@@ -28,9 +28,10 @@ TabPane { padding: 0 1; }
 #journal, #positions { height: 1fr; background: #0b0f14; }
 #total { height: 1; }
 ModalScreen { align: center middle; background: #000000 60%; }
-.dialog { width: 92; max-width: 96%; height: auto; max-height: 90%; padding: 1 2; border: round #38bdf8; background: #111827; }
+.dialog { width: 92; max-width: 96%; height: auto; max-height: 100%; padding: 1 2; border: round #38bdf8; background: #111827; }
 .dialog OptionList { height: auto; max-height: 16; background: #111827; border: none; }
 .dialog Input { margin-top: 1; }
+Confirm Input { margin-top: 0; }
 .tall { height: auto; }
 .heading { text-style: bold; margin-bottom: 1; }
 .warn { color: #fbbf24; margin-top: 1; }

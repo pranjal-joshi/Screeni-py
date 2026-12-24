@@ -1,32 +1,40 @@
 """Screeni-py momentum terminal: screen, study the chart, size the trade, then paper or Kite."""
+import asyncio
 import contextlib
+import datetime as dt
 import logging
 import os
+import signal
+import subprocess
 import sys
 import time
 import webbrowser
 from typing import Optional
 
 import requests
+from rich.console import Group, RenderableType
+from rich.table import Table
 from rich.text import Text
 from textual import on, work
-from textual.app import App, ComposeResult
+from textual.app import App, ComposeResult, SuspendNotSupported
 from textual.binding import Binding
 from textual.containers import Grid, Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, DataTable, Footer, Input, Label, OptionList, ProgressBar, Static, TabbedContent, TabPane
 
 from classes.Changelog import VERSION
+from momentum import kite_cli
 from momentum.data import UNIVERSES, DataError, MarketData, load_market, now_ist
 from momentum.desk import LIVE, PAPER, Desk, NotYet, Position, Refused, TradeError, order_variety, tick_sizes
 from momentum.indicators import rs_ratings
 from momentum.journal import AWAITING, CHECK, CLOSED, FILLED, OPEN_STATES, PROTECTED, WORKING, Journal, Trade
 from momentum.kite import KiteClient, KiteError, KiteUnavailable
+from momentum.kite_cli import CliClient, Connection
 from momentum.paths import home
-from momentum.patterns import DETECTORS
-from momentum.risk import Plan, RiskSettings, build_plan
+from momentum.patterns import DETECTORS, MA44
+from momentum.risk import GTT_BUFFER, Plan, RiskSettings, build_plan, round_tick
 from momentum.scan import Candidate, Regime, inspect, scan
-from tui.chart import DOWN, UP, Chart, ChartData, Level
+from tui.chart import AVERAGES, AVERAGES_44, DOWN, UP, Chart, ChartData, Level
 
 ENTRY, STOP, TARGET = "#38bdf8", "#f87171", "#4ade80"
 FILTERS = ["All setups", *DETECTORS]
@@ -39,11 +47,15 @@ HELP = """[b]Screen[/b]
 [b]Chart[/b]
   w  daily / weekly              v  volume profile on/off
   + -  zoom                      [ ]  pan
+  i  read candles with ← → (Shift for 10 at a time), Esc returns
+  Mouse: wheel zooms, drag or Shift+wheel moves, hover shows a candle
+  The last candle is live in market hours while Kite is connected
 
 [b]Trade[/b]
   e  edit the plan               s  capital and risk limits
   p  paper trade                 k  connect / disconnect Kite
-  b  buy through Kite (asks you to confirm, then Kite asks again)
+  b  buy through Kite. You type the symbol to confirm. With the browser
+     connection Kite asks again; with Kite CLI the order is then placed
 
 [b]Journal[/b]
   j  open journal                g  retry the stop + target GTT if it was not placed
@@ -62,6 +74,38 @@ also after a restart on a later day. A flashing red bar means shares have no sto
 
 [b]Leader[/b] = passes all six trend-template rules with RS of 70 or more.
 [b]Score[/b] sorts the list. It is not a probability of success."""
+
+
+def price_table(*rows: tuple) -> Table:
+    """One line per order: name, colour, trigger, limit, % from the entry, rupees."""
+    table = Table(box=None, padding=(0, 3, 0, 0), header_style="dim")
+    table.add_column("")
+    for name in ("Trigger", "Limit", "From entry", "Cost / P&L ₹"):
+        table.add_column(name, justify="right", no_wrap=True)
+    for name, color, trigger, limit, change, rupees in rows:
+        table.add_row(Text(name, f"bold {color}"), Text(f"{trigger:,.2f}" if trigger else "-", "bold"), f"{limit:,.2f}",
+                      f"{change:+.1%}" if change else "", Text(rupees, color))
+    return table
+
+
+def buy_summary(plan: Plan, price: float, cash: float, now: bool, asks: bool) -> Group:
+    """What `b` is about to send. Losses and gains assume the worst entry price and include costs."""
+    ratio = f"1 : {plan.reward / plan.risk:.1f}" if plan.risk > 0 else "-"
+    return Group(
+        Text.assemble((f"BUY {plan.quantity} {plan.symbol}", "bold"), "  ·  NSE delivery (CNC)  ·  ",
+                      "now" if now else "after-market order, next session"),
+        "",
+        price_table(
+            ("ENTRY", ENTRY, plan.entry if plan.order_type == "SL" else None, plan.limit, None, f"{plan.value:,.0f}"),
+            ("STOP", STOP, plan.stop, round_tick(plan.stop * (1 - GTT_BUFFER), plan.tick, up=False), plan.stop / plan.limit - 1,
+             f"-{plan.risk:,.0f}"),
+            ("TARGET", TARGET, plan.target, plan.target, plan.target / plan.limit - 1, f"{plan.reward:+,.0f}")),
+        "",
+        Text(f"Last price {price:,.2f}  ·  Available ₹{cash:,.0f}  ·  Risk : reward {ratio}"),
+        Text("Kite then asks you to approve the buy in your browser." if asks else
+             "Kite does NOT ask again: confirming here places the buy.", "" if asks else "bold #fbbf24"),
+        Text("Stop and target follow by themselves when it fills, only while this terminal is open and logged in. "
+             "A gap can make the loss larger. Selling needs DDPI or a TPIN.", "dim"))
 
 
 def latest_release() -> Optional[str]:
@@ -114,14 +158,14 @@ class Confirm(ModalScreen[bool]):
     """Real-money actions need the symbol typed out, so a stray key cannot trigger one."""
     BINDINGS = [("escape", "dismiss(False)", "Cancel")]
 
-    def __init__(self, title: str, body: str, phrase: str):
+    def __init__(self, title: str, body: RenderableType, phrase: str):
         super().__init__()
         self.heading, self.body, self.phrase = title, body, phrase
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="dialog"):
             yield Label(self.heading, classes="heading")
-            yield Static(self.body, markup=False)
+            yield Static(self.body, markup=False, id="body")
             yield Label(f"Type {self.phrase} and press Enter to confirm. Esc cancels.", classes="warn", markup=False)
             yield Input(placeholder=self.phrase)
 
@@ -193,6 +237,7 @@ class Terminal(App):
         Binding("plus,equals_sign", "zoom(1)", "Zoom in", show=False), Binding("minus", "zoom(-1)", "Zoom out", show=False),
         Binding("left_square_bracket", "pan(10)", "Older", show=False),
         Binding("right_square_bracket", "pan(-10)", "Newer", show=False),
+        Binding("i", "inspect", "Inspect", show=False),
         Binding("e", "edit", "Edit plan"), Binding("s", "limits", "Risk"), Binding("p", "paper", "Paper"),
         Binding("k", "kite", "Kite"), Binding("b", "buy", "Buy"), Binding("j", "journal", "Journal"),
         Binding("g", "protect", "GTT stop", show=False), Binding("o", "approval", "Approve", show=False),
@@ -206,7 +251,7 @@ class Terminal(App):
         self.universe, self.browse = universe, open_url
         self.settings = RiskSettings.load()
         self.journal = Journal()
-        self.client = KiteClient(open_url, **({"url": kite_url} if kite_url else {}))
+        self.client = Connection(KiteClient(open_url, **({"url": kite_url} if kite_url else {})), CliClient(self.sign_in))
         self.desk = Desk(self.journal, self.client)
         self.market: Optional[MarketData] = None
         self.regime: Optional[Regime] = None
@@ -222,6 +267,7 @@ class Terminal(App):
         self.activity = "Starting"
         self.busy = False
         self.polling = False
+        self.pricing = False            # a live price is being asked for
         self.charted: Optional[tuple] = None    # the bought trade whose levels are on the chart
         self.trouble = ""               # why the last look at Kite failed
         self.told: dict[int, str] = {}  # what was already announced, per trade
@@ -277,7 +323,8 @@ class Terminal(App):
         self.check_version()
         self.set_interval(5, self.poll)
         self.set_interval(0.6, self.flash)
-        if self.client.store.access_token():
+        self.set_interval(3, self.watch_price)
+        if self.client.has_login():
             self.resume()
 
     async def on_unmount(self) -> None:
@@ -298,7 +345,7 @@ class Terminal(App):
             color = {"Uptrend": UP, "Downtrend": DOWN}.get(self.regime.label, "#fbbf24")
             text.append(f"{self.regime.name} {self.regime.label}", f"bold {color}")
             text.append(f" · {self.regime.breadth:.0f}% of {self.scanned} above 50d  ")
-        text.append("KITE ON" if self.client.connected else "KITE OFF", "bold #fbbf24" if self.client.connected else "dim")
+        text.append(f"KITE ON ({self.client.label})" if self.client.connected else "KITE OFF", "bold #fbbf24" if self.client.connected else "dim")
         text.append(f"  {self.activity}", "dim")
         self.query_one("#status", Static).update(text)
         self.show_alert()
@@ -526,6 +573,31 @@ class Terminal(App):
         summary.update(text)
         self.show_chart()
 
+    def watch_price(self) -> None:
+        """Keep the last candle moving in market hours. Trades come first: they share the line to Kite."""
+        now = now_ist()
+        open_now = now.weekday() < 5 and dt.time(9, 15) <= now.time() < dt.time(15, 31)
+        if not open_now or not self.client.connected:
+            if not self.closing():
+                self.query_one("#chart", Chart).live = None
+            return
+        waiting = self.pricing or self.polling or self.busy or any(t.status == FILLED for t in self.unfinished())
+        if self.current and not waiting:
+            self.pricing = True
+            self.update_price(self.current.symbol)
+
+    @work(group="price")
+    async def update_price(self, symbol: str) -> None:
+        live = None
+        try:
+            live = await self.desk.today(symbol)
+        except KiteError as exc:        # shown as not live; the trades have their own warnings
+            logging.getLogger(__name__).warning("No live price for %s: %s", symbol, exc)
+        finally:
+            self.pricing = False
+        if not self.closing() and self.current and self.current.symbol == symbol:
+            self.query_one("#chart", Chart).live = live
+
     def held_trade(self) -> Optional[Trade]:
         """The trade already bought in the selected stock, real before paper: its levels matter, not a new plan's."""
         bought = [t for t in self.journal.all() if self.current and t.symbol == self.current.symbol
@@ -543,10 +615,13 @@ class Terminal(App):
         marks = [m for c in setup.contractions for m in ((dates[c.peak_at], c.peak, True), (dates[c.low_at], c.low, False))]
         chart = self.query_one("#chart", Chart)
         pan, same = chart.pan, chart.data is not None and chart.data.title == candidate.symbol
-        chart.data = ChartData(candidate.symbol, candidate.bars, levels, marks)
+        cursor = chart.cursor
+        chart.data = ChartData(candidate.symbol, candidate.bars, levels, marks, AVERAGES_44 if setup.kind == MA44 else AVERAGES)
         self.charted = held and (held.id, held.average, held.stop, held.target)
         if same:
-            chart.pan = pan
+            chart.pan, chart.cursor = pan, cursor
+        else:
+            self.watch_price()
 
     def show_why(self) -> None:
         c, text = self.current, Text()
@@ -805,6 +880,9 @@ class Terminal(App):
     def action_zoom(self, amount: int) -> None:
         self.query_one("#chart", Chart).zoom(amount)
 
+    def action_inspect(self) -> None:
+        self.query_one("#chart", Chart).inspect()
+
     def action_pan(self, amount: int) -> None:
         self.query_one("#chart", Chart).move(amount)
 
@@ -843,21 +921,59 @@ class Terminal(App):
         self.show_journal()
         self.recalculate()
 
+    def sign_in(self, command: list[str]) -> bool:
+        """Hand the window to Kite's own login. What is typed there goes to that program, not to this one."""
+        try:
+            with self.suspend():
+                print("Kite CLI login. Your password goes to Zerodha's program only. Ctrl+C cancels.\n")
+                before = signal.signal(signal.SIGINT, lambda *_: None)      # Ctrl+C is for the login, not for us
+                try:
+                    done = subprocess.run(command).returncode == 0
+                finally:
+                    signal.signal(signal.SIGINT, before)
+                if not done:
+                    with contextlib.suppress(EOFError, KeyboardInterrupt):
+                        input("\nThe login was not completed. Press Enter to go back. ")
+                return done
+        except SuspendNotSupported:
+            raise KiteError(f"Log in with this command in another terminal, then press k: {' '.join(command)}") from None
+
+    async def choose_connection(self):
+        if not kite_cli.supported():
+            return self.client.mcp
+        cli = "Kite CLI: shows Kite's reasons, but Kite does NOT ask you to approve orders"
+        if not kite_cli.installed():
+            cli += " (installs it)"
+        browser = "Browser (MCP): Kite asks you to approve every buy"
+        return {cli: self.client.cli, browser: self.client.mcp}.get(
+            await self.push_screen_wait(Choose("Connect to Kite with", [cli, browser])))
+
     @work(exclusive=True, group="kite")
     async def action_kite(self) -> None:
+        again = None
         try:
             if self.client.connected and (self.trouble or any(map(self.desk.refused, self.unfinished()))):
+                again = self.client.active
                 await self.client.logout()      # the login ended or lost its rights on Kite's side, so start a new one
             if self.client.connected:
                 await self.client.logout()
                 self.notify("Logged out and removed the stored token", title="Kite")
             else:
-                self.notify("If a login page opens, complete it in your browser", title="Connecting to Kite", timeout=10)
-                await self.client.connect()
+                use = again or await self.choose_connection()
+                if not use:
+                    return
+                if use is self.client.mcp:
+                    self.notify("If a login page opens, complete it in your browser", title="Connecting to Kite", timeout=10)
+                elif not kite_cli.installed():
+                    self.notify(f"Downloading Kite CLI {kite_cli.VERSION} from Zerodha", title="Connecting to Kite")
+                    await asyncio.to_thread(kite_cli.install)
+                await self.client.connect(use=use)
                 # A token alone proves little; make sure the account answers.
                 await self.client.call("portfolio", mode="margins")
                 self.trouble = ""
-                self.notify("Connected. Orders still need your confirmation here and in Kite", title="Kite")
+                self.notify("Connected. Orders need your confirmation here and in Kite" if self.client.asks_approval else
+                            "Connected with Kite CLI. The symbol you type here is the ONLY confirmation of an order",
+                            title="Kite", timeout=10)
         except KiteError as exc:
             await self.client.close()
             self.notify(str(exc), title="Kite", severity="error", timeout=12)
@@ -885,20 +1001,8 @@ class Terminal(App):
             plan = self.make_plan(LIVE, price=live.price, cash=live.cash)
             if not plan.ok:
                 raise TradeError("; ".join(plan.blocks))
-            when = "now" if order_variety() == "regular" else "as an after-market order for the next session"
-            how = f"stop-limit: triggers at {plan.entry:,.2f}, pays at most {plan.limit:,.2f}" if plan.order_type == "SL" else \
-                f"limit {plan.limit:,.2f}"
-            body = (f"BUY {plan.quantity} {plan.symbol} on NSE, delivery (CNC), {when}\n"
-                    f"{how}. Last price {live.price:,.2f}\n\n"
-                    f"Order value  ₹{plan.value:,.0f}  (available ₹{live.cash:,.0f})\n"
-                    f"Planned loss ₹{plan.risk:,.0f} at {plan.stop:,.2f}. A gap can make it larger\n"
-                    "\n"
-                    "When it fills, a SELL GTT is placed for the same shares, whichever comes first:\n"
-                    f"  Stop {plan.stop:,.2f}  or  Target {plan.target:,.2f}\n"
-                    "This confirmation covers both. Kite asks you to approve the buy, but NOT the GTT.\n\n"
-                    "Keep this terminal open and Kite connected until the journal says Protected.\n"
-                    "Otherwise the bought shares have no stop. Kite logs you out at 6 every morning.\n"
-                    "Selling delivery shares also needs DDPI, or a TPIN authorisation in Kite.")
+            body = buy_summary(plan, live.price, live.cash, order_variety() == "regular",
+                               self.client.asks_approval)
             if not await self.push_screen_wait(Confirm("Real order through Kite", body, plan.symbol)):
                 return
             trade = await self.desk.submit(plan)
@@ -921,12 +1025,15 @@ class Terminal(App):
         self.busy = True
         try:
             order = self.desk.protection(trade, (await self.desk.quote(trade.symbol)).price)
-            body = (f"SELL {trade.filled} {trade.symbol} (CNC), whichever comes first:\n"
-                    f"  Stop    at {order['lower_trigger_value']:,.2f}, limit {order['lower_limit_price']:,.2f}\n"
-                    f"  Target  at {order['upper_trigger_value']:,.2f}\n\n"
-                    "Kite does NOT ask again for GTTs: confirming here places it.\n"
-                    "A gap below the limit can leave the stop unfilled. Selling delivery shares also\n"
-                    "needs DDPI, or a TPIN authorisation in Kite, or the exchange order is rejected.")
+            paid = trade.average or trade.limit_price
+            rows = [(name, color, order[f"{leg}_trigger_value"], order[f"{leg}_limit_price"],
+                     order[f"{leg}_trigger_value"] / paid - 1, f"{(order[f'{leg}_trigger_value'] - paid) * trade.filled:+,.0f}")
+                    for name, color, leg in (("STOP", STOP, "lower"), ("TARGET", TARGET, "upper"))]
+            body = Group(
+                Text.assemble((f"SELL {trade.filled} {trade.symbol}", "bold"), "  ·  whichever comes first  ·  "
+                              f"bought at {paid:,.2f}"), "", price_table(*rows), "",
+                Text("Kite does NOT ask again: confirming here places it. A gap below the stop limit can leave it unsold. "
+                     "Selling needs DDPI or a TPIN.", "dim"))
             if await self.push_screen_wait(Confirm("Protective GTT through Kite", body, trade.symbol)):
                 trade = await self.desk.protect(trade)
                 self.notify(f"GTT {trade.gtt_id} is active", title=f"{trade.symbol} protected")
