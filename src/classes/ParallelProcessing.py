@@ -69,6 +69,7 @@ class StockConsumer(multiprocessing.Process):
         saveDictionary = {'Stock': "", 'Consolidating': "", 'Breaking-Out': "",
                           'MA-Signal': "", 'Volume': "", 'LTP': 0, 'RSI': 0, 'Trend': "", 'Pattern': ""}
 
+        backtestReport = None
         try:
             period = configManager.period
 
@@ -91,7 +92,7 @@ class StockConsumer(multiprocessing.Process):
                                                 backtestDate=backtestDate,
                                                 tickerOption=tickerOption)
                 except Exception as e:
-                    return screeningDictionary, saveDictionary
+                    return stock        # Reported as skipped, instead of adding a blank row
                 if configManager.cacheEnabled is True and not self.isTradingTime and (self.stockDict.get(stock) is None) or downloadOnly:
                     self.stockDict[stock] = data.to_dict('split')
                     if downloadOnly:
@@ -161,7 +162,7 @@ class StockConsumer(multiprocessing.Process):
                             saveDictionary,
                             daysToLookback=configManager.daysToLookback,
                             stockName=stock)
-                except np.RankWarning:
+                except np.exceptions.RankWarning:
                     screeningDictionary['Trend'] = 'Unknown'
                     saveDictionary['Trend'] = 'Unknown'
 

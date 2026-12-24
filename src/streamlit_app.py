@@ -126,7 +126,10 @@ except OSError as e:
 def check_updates():
     return OTAUpdater.checkForUpdate(proxyServer, VERSION)
 
-isDevVersion, guiUpdateMessage = check_updates()
+try:
+    isDevVersion, guiUpdateMessage = check_updates()
+except Exception:
+    isDevVersion, guiUpdateMessage = None, ""
 
 # All slow work done — clear the splash and mark loaded
 st.session_state['_app_loaded'] = True
@@ -454,7 +457,7 @@ def get_extra_inputs(tickerOption, executeOption, c_index=None, c_criteria=None)
                 '1 > Bullish Inside Bar (Flag) Pattern',
                 '2 > Bearish Inside Bar (Flag) Pattern',
                 '3 > Confluence (50 & 200 MA/EMA)',
-                '4 > VCP (Experimental)',
+                '4 > VCP (Volatility Contraction)',
                 '5 > Buying at Trendline (Swing/Mid/Long term)',
             ],
         ).split(' ')[0])

@@ -19,6 +19,8 @@ from scipy.stats import linregress
 from classes.ColorText import colorText
 from classes.SuppressOutput import SuppressOutput
 from classes.ScreenipyTA import ScreenerTA
+from momentum.indicators import enrich
+from momentum.patterns import detect_vcp
 try:
     import chromadb
     CHROMA_AVAILABLE = True
@@ -98,7 +100,8 @@ class tools:
         if self.configManager.stageTwo and len(data) > 250:
             yearlyLow = data.head(250).min()['Close']
             yearlyHigh = data.head(250).max()['Close']
-            if ltp < (2 * yearlyLow) or ltp < (0.75 * yearlyHigh):
+            # Minervini's Stage-2 bounds: 30% above the 52-week low, within 25% of the high
+            if ltp < (1.3 * yearlyLow) or ltp < (0.75 * yearlyHigh):
                 verifyStageTwo = False
         if(ltp >= minLTP and ltp <= maxLTP and verifyStageTwo):
             screenDict['LTP'] = colorText.GREEN + ("%.2f" % ltp) + pct_change + colorText.END
@@ -294,11 +297,13 @@ class tools:
         data = data.replace([np.inf, -np.inf], 0)
         rsi = int(data.head(1)['RSI'].iloc[0])
         saveDict['RSI'] = rsi
-        if(rsi >= minRSI and rsi <= maxRSI) and (rsi <= 70 and rsi >= 30):
+        inRange = rsi >= minRSI and rsi <= maxRSI
+        # Without a user-defined range, highlight 30-70 only
+        if inRange and ((minRSI, maxRSI) != (0, 100) or 30 <= rsi <= 70):
             screenDict['RSI'] = colorText.BOLD + colorText.GREEN + str(rsi) + colorText.END
             return True
         screenDict['RSI'] = colorText.BOLD + colorText.FAIL + str(rsi) + colorText.END
-        return False
+        return inRange
 
     # Find out trend for days to lookback
     def findTrend(self, data, screenDict, saveDict, daysToLookback=None,stockName=""):
@@ -320,7 +325,9 @@ class tools:
                 slope,c = np.polyfit(data.index[data.tops > 0], data['tops'][data.tops > 0], 1)
             except Exception as e:
                 slope,c = 0,0
-            angle = np.rad2deg(np.arctan(slope))
+            # Express the slope as % of price per candle, so that the trend does not depend on whether
+            # a share costs Rs.50 or Rs.5000. 0.1%/candle maps to 30 degrees and 0.3%/candle to 60.
+            angle = np.rad2deg(np.arctan(slope / data['Close'].mean() * 100 * np.sqrt(3) / 0.3))
             if (angle == 0):
                 screenDict['Trend'] = colorText.BOLD + colorText.WARN + "Unknown" + colorText.END
                 saveDict['Trend'] = 'Unknown'
@@ -376,22 +383,23 @@ class tools:
     # Find if stock gaining bullish momentum
     def validateMomentum(self, data, screenDict, saveDict):
         try:
-            data = data.head(3)
-            for row in data.iterrows():
-                # All 3 candles should be Green and NOT Circuits
-                if row[1]['Close'].item() <= row[1]['Open'].item():
-                    return False
-            openDesc = data.sort_values(by=['Open'], ascending=False)
-            closeDesc = data.sort_values(by=['Close'], ascending=False)
-            volDesc = data.sort_values(by=['Volume'], ascending=False)
-            try:
-                if data.equals(openDesc) and data.equals(closeDesc) and data.equals(volDesc):
-                    if (data['Open'].iloc[0].item() >= data['Close'].iloc[1].item()) and (data['Open'].iloc[1].item() >= data['Close'].iloc[2].item()):
-                        screenDict['Pattern'] = colorText.BOLD + colorText.GREEN + 'Momentum Gainer' + colorText.END
-                        saveDict['Pattern'] = 'Momentum Gainer'
-                        return True
-            except IndexError:
-                pass
+            # Current candle = 0th. Strength is judged on closes and volume: demanding a gap-up on
+            # each of the 3 days, as before v3.1, rejected almost every genuine advance.
+            recent = data.head(3)
+            if len(data) < 4 or (recent['Close'] <= recent['Open']).any():
+                return False
+            closes = data['Close'].head(4).to_numpy()
+            span = (recent['High'] - recent['Low']).to_numpy()
+            if (span <= 0).any():       # Circuits
+                return False
+            closePosition = ((recent['Close'] - recent['Low']).to_numpy() / span)
+            today = data.iloc[0]
+            if (np.diff(closes) < 0).all() and (closePosition >= 0.5).all() \
+                    and today['Volume'] >= today['VolMA'] and today['Close'] > today['SMA'] \
+                    and closes[0] / closes[3] - 1 >= 0.03:
+                screenDict['Pattern'] = colorText.BOLD + colorText.GREEN + 'Momentum Gainer' + colorText.END
+                saveDict['Pattern'] = 'Momentum Gainer'
+                return True
             return False
         except Exception as e:
             import traceback
@@ -559,41 +567,16 @@ class tools:
 
     # Validate VPC
     def validateVCP(self, data, screenDict, saveDict, stockName=None, window=3, percentageFromTop=3):
-        try:
-            percentageFromTop /= 100
-            data.reset_index(inplace=True)
-            data.rename(columns={'index':'Date'}, inplace=True)
-            data['tops'] = data['High'].iloc[list(argrelextrema(np.array(data['High']), np.greater_equal, order=window)[0])].head(4)
-            data['bots'] = data['Low'].iloc[list(argrelextrema(np.array(data['Low']), np.less_equal, order=window)[0])].head(4)
-            data = data.fillna(0)
-            data = data.replace([np.inf, -np.inf], 0)
-            tops = data[data.tops > 0]
-            bots = data[data.bots > 0]
-            highestTop = round(tops.describe()['High']['max'],1)
-            filteredTops = tops[tops.tops > (highestTop-(highestTop*percentageFromTop))]
-            # print(tops)
-            # print(filteredTops)
-            # print(tops.sort_values(by=['tops'], ascending=False))
-            # print(tops.describe())
-            # print(f"Till {highestTop-(highestTop*percentageFromTop)}")
-            if(filteredTops.equals(tops)):      # Tops are in the range
-                lowPoints = []
-                for i in range(len(tops)-1):
-                    endDate = tops.iloc[i]['Date']
-                    startDate = tops.iloc[i+1]['Date']
-                    lowPoints.append(data[(data.Date >= startDate) & (data.Date <= endDate)].describe()['Low']['min'])
-                lowPointsOrg = lowPoints
-                lowPoints.sort(reverse=True)
-                lowPointsSorted = lowPoints
-                ltp = data.head(1)['Close'].iloc[0]
-                if lowPointsOrg == lowPointsSorted and  ltp < highestTop and ltp > lowPoints[0]:
-                    screenDict['Pattern'] = colorText.BOLD + colorText.GREEN + f'VCP (BO: {highestTop})' + colorText.END
-                    saveDict['Pattern'] = f'VCP (BO: {highestTop})'
-                    return True
-        except Exception as e:
-            import traceback
-            print(traceback.format_exc())
-        return False
+        # `window` and `percentageFromTop` are kept for callers of the pre-v3.1 signature. The
+        # detector derives its swing size from each stock's own ATR instead.
+        bars = data[['Open', 'High', 'Low', 'Close', 'Volume']][::-1].dropna()
+        setup = detect_vcp(enrich(bars.astype(float)))
+        if setup is None:
+            return False
+        pivot = round(setup.contractions[-1].peak, 1)
+        screenDict['Pattern'] = colorText.BOLD + colorText.GREEN + f'VCP (BO: {pivot})' + colorText.END
+        saveDict['Pattern'] = f'VCP (BO: {pivot})'
+        return True
 
     
     def monitorFiveEma(self, proxyServer, fetcher, result_df, last_signal, risk_reward = 3):
@@ -685,53 +668,3 @@ class tools:
                 ids=[stockCode]
             )
             return data
-
-    
-    '''
-    # Find out trend for days to lookback
-    def validateVCP(data, screenDict, saveDict, daysToLookback=ConfigManager.daysToLookback, stockName=None):
-        // De-index date
-        data.reset_index(inplace=True)
-        data.rename(columns={'index':'Date'}, inplace=True)
-        data = data.head(daysToLookback)
-        data = data[::-1]
-        data = data.set_index(np.arange(len(data)))
-        data = data.fillna(0)
-        data = data.replace([np.inf, -np.inf], 0)
-        data['tops'] = data['Close'].iloc[list(argrelextrema(np.array(data['Close']), np.greater_equal, order=3)[0])]
-        data['bots'] = data['Close'].iloc[list(argrelextrema(np.array(data['Close']), np.less_equal, order=3)[0])]
-        try:
-            try:
-                top_slope,top_c = np.polyfit(data.index[data.tops > 0], data['tops'][data.tops > 0], 1)
-                bot_slope,bot_c = np.polyfit(data.index[data.bots > 0], data['bots'][data.bots > 0], 1)
-                topAngle = math.degrees(math.atan(top_slope))
-                vcpAngle = math.degrees(math.atan(bot_slope) - math.atan(top_slope))
-                
-                # print(math.degrees(math.atan(top_slope)))
-                # print(math.degrees(math.atan(bot_slope)))
-                # print(vcpAngle)
-                # print(topAngle)
-                # print(data.max()['bots'])
-                # print(data.max()['tops'])
-                if (vcpAngle > 20 and vcpAngle < 70) and (topAngle > -10 and topAngle < 10) and (data['bots'].max() <= data['tops'].max()) and (len(data['bots'][data.bots > 0]) > 1):
-                    print("---> GOOD VCP %s at %sRs" % (stockName, top_c))
-                    import os
-                    os.system("echo %s >> vcp_plots/VCP.txt" % stockName)
-
-                    import matplotlib.pyplot as plt                
-                    plt.scatter(data.index[data.tops > 0], data['tops'][data.tops > 0], c='g')
-                    plt.scatter(data.index[data.bots > 0], data['bots'][data.bots > 0], c='r')
-                    plt.plot(data.index, data['Close'])
-                    plt.plot(data.index, top_slope*data.index+top_c,'g--')
-                    plt.plot(data.index, bot_slope*data.index+bot_c,'r--')
-                    if stockName != None:
-                        plt.title(stockName)
-                    # plt.show()
-                    plt.savefig('vcp_plots/%s.png' % stockName)
-                    plt.clf()
-            except np.RankWarning:
-                pass
-        except np.linalg.LinAlgError:
-            return False
-    '''
-    

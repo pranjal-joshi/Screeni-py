@@ -176,6 +176,13 @@ class tools:
             with open(cache_file, 'rb') as f:
                 try:
                     stockData = pickle.load(f)
+                    # Caches built before v3.1 hold ~200 candles for a 300d period, which silently
+                    # disables the Stage-2 check and the 200 MA. Download those again.
+                    candles = max((len(v['index']) for v in stockData.values()), default=0)
+                    if candles < 0.9 * configManager.getPeriodNumeric():
+                        print(colorText.BOLD + colorText.WARN +
+                          "[+] Ignoring stock cache with too few candles, fetching fresh data." + colorText.END)
+                        return
                     print(colorText.BOLD + colorText.GREEN +
                           "[+] Automatically Using Cached Stock Data due to After-Market hours!" + colorText.END)
                     for stock in stockData:
@@ -256,11 +263,10 @@ class tools:
     4 > Screen for Reversal at Moving Average (Bullish Reversal)
     5 > Screen for Volume Spread Analysis (Bullish VSA Reversal)
     6 > Screen for Narrow Range (NRx) Reversal
-    7 > Screen for Reversal using Lorentzian Classifier (Machine Learning based indicator)
     8 > Screen for Reversal using RSI MA Crossing
     0 > Cancel
 [+] Select option: """ + colorText.END))
-            if resp >= 0 and resp <= 8:
+            if resp >= 0 and resp <= 8 and resp != 7:     # 7 was Lorentzian Classification, removed in 3.0
                 if resp == 4:
                     try:
                         maLength = int(input(colorText.BOLD + colorText.WARN +
@@ -278,12 +284,6 @@ class tools:
                     except ValueError:
                         print(colorText.BOLD + colorText.FAIL + '\n[!] Invalid Input! NR timeframe should be single integer value!\n' + colorText.END)
                         raise ValueError
-                elif resp == 7:
-                    try:
-                        return resp, 1
-                    except ValueError:
-                        print(colorText.BOLD + colorText.FAIL + '\n[!] Invalid Input! Select valid Signal Type!\n' + colorText.END)
-                        raise ValueError
                 elif resp == 8:
                     maLength = 9
                     return resp, maLength
@@ -299,7 +299,7 @@ class tools:
     1 > Screen for Bullish Inside Bar (Flag) Pattern
     2 > Screen for Bearish Inside Bar (Flag) Pattern
     3 > Screen for the Confluence (50 & 200 MA/EMA)
-    4 > Screen for VCP (Experimental)
+    4 > Screen for VCP (Minervini - Tightening Contractions with Volume Dry-up)
     5 > Screen for Buying at Trendline (Ideal for Swing/Mid/Long term)
     0 > Cancel
 [+] Select option: """ + colorText.END))

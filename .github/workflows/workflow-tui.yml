@@ -1,0 +1,64 @@
+# Project             :   Screenipy
+# Description         :   Build the stand-alone momentum terminal on every platform
+#
+# Publishes nothing. It runs for new-features so that problems show up before a release is tagged,
+# and the release workflow calls it to get the files it attaches.
+
+name: Screenipy Build - Momentum Terminal
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    branches: [ new-features ]
+  pull_request:
+    branches: [ new-features ]
+
+permissions:
+  contents: read
+
+jobs:
+  Build-TUI:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest available systems, because a build does not run on anything older
+          - { name: Windows x64, runner: windows-2022 }
+          - { name: macOS Apple Silicon, runner: macos-15 }
+          - { name: macOS Intel, runner: macos-15-intel }
+          - { name: Linux x64, runner: ubuntu-22.04 }
+          - { name: Linux arm64, runner: ubuntu-22.04-arm }
+
+    steps:
+    - uses: actions/checkout@v6
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@v8.1.0
+      with:
+        python-version: '3.13'
+
+    - name: Install locked dependencies
+      run: uv sync --frozen --only-group tui-build
+
+    - name: Build, self-test and pack
+      env:
+        PYTHONUTF8: '1'
+      run: uv run --no-sync python tools/build_tui.py
+
+    - name: Check the source launcher
+      if: runner.os == 'Windows'
+      shell: cmd
+      run: |
+        call screenipy.cmd --version || exit /b 1
+        call screenipy.cmd --self-test
+
+    - uses: actions/upload-artifact@v7
+      with:
+        name: tui-${{ matrix.runner }}
+        path: dist/screenipy-tui-*.*
+        if-no-files-found: error
+        compression-level: 0
