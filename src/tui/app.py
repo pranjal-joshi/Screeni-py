@@ -18,7 +18,7 @@ from textual.widgets import Button, DataTable, Footer, Input, Label, OptionList,
 
 from classes.Changelog import VERSION
 from momentum.data import UNIVERSES, DataError, MarketData, load_market, now_ist
-from momentum.desk import LIVE, PAPER, Desk, NotYet, Position, TradeError, order_variety, tick_sizes
+from momentum.desk import LIVE, PAPER, Desk, NotYet, Position, Refused, TradeError, order_variety, tick_sizes
 from momentum.indicators import rs_ratings
 from momentum.journal import AWAITING, CHECK, CLOSED, FILLED, OPEN_STATES, PROTECTED, WORKING, Journal, Trade
 from momentum.kite import KiteClient, KiteError, KiteUnavailable
@@ -719,7 +719,7 @@ class Terminal(App):
                 self.notify(updated.note or updated.status, title=f"{updated.symbol}: {updated.status}",
                             severity="warning" if urgent else "information", timeout=20)
             trade = updated
-        if trade.status == FILLED and trade.auto_protect:
+        if trade.status == FILLED and trade.auto_protect and not self.desk.refused(trade):
             try:
                 trade = await self.desk.protect(trade)
             except NotYet as exc:
@@ -729,6 +729,8 @@ class Terminal(App):
                 if self.told.get(trade.id) != kind:
                     self.told[trade.id] = kind
                     self.notify(str(exc), title=f"{trade.symbol} HAS NO STOP", severity="error", timeout=60)
+            except Refused as exc:              # stays in the pool, and is placed after a new login
+                self.notify(str(exc), title=f"{trade.symbol} HAS NO STOP", severity="error", timeout=60)
             except TradeError as exc:
                 # Needs a person: the price has left the range, another GTT exists, or the outcome is unclear.
                 self.journal.update(trade.id, auto_protect=0, note=f"NO CONFIRMED STOP: {exc}"[:300])
@@ -844,8 +846,8 @@ class Terminal(App):
     @work(exclusive=True, group="kite")
     async def action_kite(self) -> None:
         try:
-            if self.client.connected and self.trouble:
-                await self.client.logout()      # the login ended on Kite's side, so start a new one
+            if self.client.connected and (self.trouble or any(map(self.desk.refused, self.unfinished()))):
+                await self.client.logout()      # the login ended or lost its rights on Kite's side, so start a new one
             if self.client.connected:
                 await self.client.logout()
                 self.notify("Logged out and removed the stored token", title="Kite")

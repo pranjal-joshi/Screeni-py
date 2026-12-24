@@ -42,6 +42,8 @@ class FakeKite:
         self.hang_after_place = False   # accept the order, then never answer
         self.refuse = None              # tool error for the next placement
         self.gtt_hang = False
+        self.gtt_needs_login = 0        # refuse GTTs until this many logins; everything else still works
+        self.gtt_false_refusal = False  # place it, but answer that it failed
         self.delay = 0                  # seconds before answering a placement
 
     # -- what the person would do in the browser
@@ -137,6 +139,8 @@ class FakeKite:
         if name == "gtt" and args["mode"] == "list":
             return reply({"data": self.gtts, "pagination": {"has_more": False}})
         if name == "gtt" and args["mode"] == "place":
+            if self.logins < self.gtt_needs_login:
+                return reply("Failed to place GTT order", True)
             self.gtts.append({"id": 77, "status": "active", "args": args,
                               "condition": {"tradingsymbol": args["tradingsymbol"],
                                             "trigger_values": [args["lower_trigger_value"], args["upper_trigger_value"]]},
@@ -144,7 +148,7 @@ class FakeKite:
                                          for k in ("lower_quantity", "upper_quantity")]})
             if self.gtt_hang:
                 await asyncio.sleep(30)
-            return reply({"trigger_id": 77})
+            return reply("Failed to place GTT order", True) if self.gtt_false_refusal else reply({"trigger_id": 77})
         return reply({"status": "ok", "session_id": "x"})
 
     # -- HTTP

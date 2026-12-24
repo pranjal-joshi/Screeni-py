@@ -3,7 +3,7 @@
 
 1. **Momentum terminal**: ranked setups, candles with volume profile, position sizing by risk, paper trades and Zerodha Kite orders, all in one screen.
 2. Stand-alone downloads of the terminal for **Windows, macOS and Linux**. No Python or Docker needed.
-3. Kite orders: you confirm each buy here and in Kite; a stop + target GTT is placed when it fills. *Live GTT placement has so far been tested only against a simulated Kite, so start small and check it in Kite.*
+3. Kite orders: you confirm each buy here and in Kite; a stop + target GTT is placed when it fills. *Placing it has worked on a real account, but no real one has triggered yet, so start small and check it in Kite. Log in again every morning: Kite refuses GTTs on an older login.*
 4. Positions with P&L, and an alert if a stop or target was reached but the shares were not sold.
 5. Fixed **VCP** screening: it also accepted pullbacks that were widening.
 6. Fixed price history that was too short, which switched off the Stage-2 and Newly Listed filters.

@@ -13,7 +13,7 @@ from fake_kite import FakeKite
 from momentum import desk as desk_module
 from momentum import journal as journal_module
 from momentum.data import MarketData, Quality, now_ist
-from momentum.desk import LIVE, PAPER, Desk, NotYet, TradeError, order_variety, session_day
+from momentum.desk import LIVE, PAPER, Desk, NotYet, Refused, TradeError, order_variety, session_day
 from momentum.journal import AWAITING, CHECK, CLOSED, FILLED, PROTECTED, WORKING, Journal
 from momentum.kite import KiteClient, KiteError, KiteUnavailable, TokenStore
 from momentum.risk import RiskSettings, build_plan
@@ -354,6 +354,26 @@ async def test_unanswered_gtt_is_not_repeated(desk, kite):
     assert trade.status == PROTECTED and len(kite.gtts) == 1
 
 
+async def test_refused_gtt_waits_for_a_new_login(desk, kite):
+    trade = await filled(desk, kite)
+    kite.gtt_needs_login = kite.logins + 1
+    with pytest.raises(Refused, match="Press k to log in again"):
+        await desk.protect(trade)
+    trade = desk.journal.get(trade.id)
+    assert trade.status == FILLED and trade.auto_protect and "REFUSED" in trade.note
+    assert desk.refused(trade) and not kite.gtts
+    await desk.client.logout()
+    await desk.client.connect()
+    assert not desk.refused(trade)
+    assert (await desk.protect(trade)).status == PROTECTED and len(kite.gtts) == 1
+
+
+async def test_gtt_that_exists_despite_a_refusal_is_recognised(desk, kite):
+    trade = await filled(desk, kite)
+    kite.gtt_false_refusal = True
+    assert (await desk.protect(trade)).status == PROTECTED and len(kite.gtts) == 1
+
+
 async def test_simultaneous_protection_places_one_gtt(desk, kite):
     trade = await filled(desk, kite)
     await asyncio.gather(desk.protect(trade), desk.protect(trade), return_exceptions=True)
@@ -617,6 +637,28 @@ async def test_terminal_live_fill_while_closed_is_protected_on_reopening(termina
     async with terminal.run_test(size=(170, 46)) as pilot:
         await until(pilot, lambda: terminal.journal.all()[0].status == PROTECTED, 10)
     assert len(kite.gtts) == 1 and not terminal.opened
+
+
+async def test_terminal_refused_gtt_is_asked_once_then_placed_after_login(terminal, kite):
+    kite.remembered = True
+    client = KiteClient(browser, kite.url)
+    await client.connect()
+    await Desk(terminal.journal, client).submit(build_plan("GOOD", 197.5, 200, 190, RiskSettings()))
+    await client.close()
+    kite.fill(average=200.5)
+    kite.gtt_needs_login = kite.logins + 1
+
+    def asked():
+        return sum(name == "gtt" and args["mode"] == "place" for name, args in kite.requests)
+
+    async with terminal.run_test(size=(170, 46)) as pilot:
+        bar = terminal.query_one("#alert")
+        await until(pilot, lambda: "KITE REFUSED" in str(bar.render()) and bar.has_class("-urgent"), 10)
+        await pilot.pause(6)            # at least one more round of checks
+        assert asked() == 1 and not kite.gtts
+        await pilot.press("k")          # one press is enough
+        await until(pilot, lambda: terminal.journal.all()[0].status == PROTECTED, 15)
+        assert asked() == 2 and len(kite.gtts) == 1
 
 
 async def test_terminal_live_price_already_below_stop_alerts_and_sends_nothing(terminal, kite):

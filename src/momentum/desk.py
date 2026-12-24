@@ -36,6 +36,10 @@ class NotYet(TradeError):
     """The GTT cannot be placed right now. Nothing was sent, so it is safe to look again later."""
 
 
+class Refused(TradeError):
+    """Kite turned the GTT down and shows none. Seen with a login from before 6 am: reading still worked, placing did not."""
+
+
 @dataclass
 class Position:
     """One line of the account, next to the stop and target meant for it."""
@@ -124,6 +128,7 @@ class Desk:
         self.journal, self.client = journal, client
         self._protecting = asyncio.Lock()
         self._since: dict[tuple, float] = {}
+        self._refused: dict[int, Optional[str]] = {}    # trade -> the login Kite refused its GTT under
 
     # -- paper -------------------------------------------------------------------------------
 
@@ -429,11 +434,31 @@ class Desk:
             self.journal.update(trade.id, auto_protect=0, note="GTT OUTCOME UNKNOWN: press g to check and finish")
             try:
                 reply = await self.client.call("gtt", **order)
-            except KiteError as exc:
+            except KiteUnavailable as exc:
                 raise TradeError(f"{exc}. The GTT may or may not exist; press g to check") from exc
+            except KiteError as exc:
+                return await self._after_refusal(trade, exc)
             if not reply.get("trigger_id"):
                 raise TradeError("Kite did not return a GTT id; press g to check")
             return self._protected(trade, reply["trigger_id"])
+
+    async def _after_refusal(self, trade: Trade, reason: KiteError) -> Trade:
+        """Kite's server gives the same short answer for every failure, so its list decides what is true."""
+        try:
+            gtts = await self.client.pages("gtt", mode="list")
+        except KiteError:
+            raise TradeError(f"{reason}. The GTT may or may not exist; press g to check") from reason
+        for gtt in gtts:
+            if gtt.get("status") == "active" and self._is_ours(gtt, trade):
+                return self._protected(trade, gtt["id"])
+        self._refused[trade.id] = self.client.store.access_token()
+        message = "KITE REFUSED THE STOP AND TARGET and shows none. Press k to log in again; they are then placed"
+        self.journal.update(trade.id, auto_protect=1, note=f"NO STOP: {message}")
+        raise Refused(f"{message}. If that fails too, create the GTT in Kite. Kite said: {reason}") from reason
+
+    def refused(self, trade: Trade) -> bool:
+        """True while the login that Kite refused is still in use, when asking again would only be refused again."""
+        return trade.id in self._refused and self._refused[trade.id] == self.client.store.access_token()
 
     def _protected(self, trade: Trade, gtt_id) -> Trade:
         return self.journal.update(trade.id, status=PROTECTED, gtt_id=str(gtt_id), auto_protect=0, note="stop and target set")
