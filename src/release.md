@@ -1,14 +1,12 @@
 [![MADE-IN-INDIA](https://img.shields.io/badge/MADE%20WITH%20%E2%9D%A4%20IN-INDIA-orange?style=for-the-badge)](https://en.wikipedia.org/wiki/India) [![GitHub release (latest by date)](https://img.shields.io/github/v/release/pranjal-joshi/Screeni-py?style=for-the-badge)](#) [![GitHub all releases](https://img.shields.io/github/downloads/pranjal-joshi/Screeni-py/total?color=Green&label=Downloads&style=for-the-badge)](#) ![Docker Pulls](https://img.shields.io/docker/pulls/joshipranjal/screeni-py?style=for-the-badge&logo=docker) [![MADE_WITH](https://img.shields.io/badge/BUILT%20USING-PYTHON-yellow?style=for-the-badge&logo=python&logoColor=yellow)](https://www.python.org/)
 ## What's New?
 
-1. **Momentum terminal**: ranked setups, candles with volume profile, position sizing by risk, paper trades and Zerodha Kite orders, all in one screen.
-2. Stand-alone downloads of the terminal for **Windows, macOS and Linux**. No Python or Docker needed.
-3. Kite orders: you confirm each buy here and in Kite; a stop + target GTT is placed when it fills. *Placing it has worked on a real account, but no real one has triggered yet, so start small and check it in Kite. Log in again every morning: Kite refuses GTTs on an older login.*
-4. Positions with P&L, and an alert if a stop or target was reached but the shares were not sold.
-5. Fixed **VCP** screening: it also accepted pullbacks that were widening.
-6. Fixed price history that was too short, which switched off the Stage-2 and Newly Listed filters.
-7. Stocks without price data are now listed instead of silently missing.
-8. Fixed the update check. **Versions 3.0.2 and older cannot detect this release by themselves.**
+1. **Kite CLI connection** for the momentum terminal, using Zerodha's own program. It shows Kite's real reason when an order is refused. **Kite does not ask you to approve buys on this connection**: typing the symbol in the terminal places the order. The browser login stays available and still asks. *Tested against a simulated Kite, not yet with a real order.*
+2. **Interactive chart**: zoom with the wheel, drag through time, hover or use the arrow keys to read a candle. The last candle follows Kite's price in market hours while you are connected.
+3. **44 MA setup**, after Siddharth Bhanushali's strategy. *It had no proven edge in our 8-year test.*
+4. The buy confirmation shows entry, stop and target as a table.
+
+Placing a stop + target GTT has worked on a real account, but no real one has triggered yet, so start small and check it in Kite. Log in again every morning.
 
 ## Installation Guide
 

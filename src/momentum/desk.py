@@ -25,6 +25,7 @@ APPROVAL_LIFETIME = dt.timedelta(minutes=6)     # Kite's links last five
 
 
 NOT_SENT = "Not sent"
+RETRY = 300        # seconds before a GTT that Kite refused is asked for again under the same login
 GRACE = 20         # seconds Kite gets to act on a crossed stop or target before it counts as a failure
 
 
@@ -54,6 +55,18 @@ class Position:
     state: str = ""
     alarm: str = ""             # needs a person now
     warning: str = ""
+
+
+@dataclass(frozen=True)
+class Live:
+    """Today's candle so far, from Kite."""
+    symbol: str
+    day: dt.date
+    open: float
+    high: float
+    low: float
+    last: float
+    volume: float
 
 
 @dataclass
@@ -128,7 +141,7 @@ class Desk:
         self.journal, self.client = journal, client
         self._protecting = asyncio.Lock()
         self._since: dict[tuple, float] = {}
-        self._refused: dict[int, Optional[str]] = {}    # trade -> the login Kite refused its GTT under
+        self._refused: dict[int, tuple] = {}    # trade -> the login Kite refused its GTT under, and when
 
     # -- paper -------------------------------------------------------------------------------
 
@@ -170,6 +183,16 @@ class Desk:
             raise TradeError("Kite did not report the available funds")
         return LiveQuote(float(row["last_price"]), row.get("lower_circuit_limit") or None,
                          row.get("upper_circuit_limit") or None, float(cash))
+
+    async def today(self, symbol: str) -> Optional[Live]:
+        """Today's candle so far, or None if the share has not traded today."""
+        name = f"NSE:{symbol}"
+        row = ((await self.client.call("market", mode="quote", instruments=[name])).get("data") or {}).get(name) or {}
+        prices, traded = row.get("ohlc") or {}, str(row.get("last_trade_time") or "")[:10]
+        values = [float(v or 0) for v in (prices.get("open"), prices.get("high"), prices.get("low"), row.get("last_price"))]
+        if traded != f"{now_ist():%Y-%m-%d}" or min(values) <= 0:       # Kite repeats the last session on a holiday
+            return None
+        return Live(symbol, now_ist().date(), *values, float(row.get("volume") or row.get("volume_traded") or 0))
 
     async def shares(self, symbol: str) -> Optional[int]:
         """Delivery shares in the account now, or None if Kite does not list the symbol at all."""
@@ -451,14 +474,18 @@ class Desk:
         for gtt in gtts:
             if gtt.get("status") == "active" and self._is_ours(gtt, trade):
                 return self._protected(trade, gtt["id"])
-        self._refused[trade.id] = self.client.store.access_token()
-        message = "KITE REFUSED THE STOP AND TARGET and shows none. Press k to log in again; they are then placed"
+        self._refused[trade.id] = (self.client.login_id(), time.monotonic())
+        message = "KITE REFUSED THE STOP AND TARGET and shows none. " + (
+            f"Its reason: {str(reason).rstrip('. ')}. Trying again in 5 minutes" if self.client.explains
+            else "Press k to log in again; they are then placed")
         self.journal.update(trade.id, auto_protect=1, note=f"NO STOP: {message}")
-        raise Refused(f"{message}. If that fails too, create the GTT in Kite. Kite said: {reason}") from reason
+        raise Refused(f"{message}. If that fails too, create the GTT in Kite"
+                      + ("" if self.client.explains else f". Kite said: {reason}")) from reason
 
     def refused(self, trade: Trade) -> bool:
-        """True while the login that Kite refused is still in use, when asking again would only be refused again."""
-        return trade.id in self._refused and self._refused[trade.id] == self.client.store.access_token()
+        """True for a while under the login that Kite refused, when asking again would only be refused again."""
+        login, when = self._refused.get(trade.id, (None, None))
+        return when is not None and login == self.client.login_id() and time.monotonic() - when < RETRY
 
     def _protected(self, trade: Trade, gtt_id) -> Trade:
         return self.journal.update(trade.id, status=PROTECTED, gtt_id=str(gtt_id), auto_protect=0, note="stop and target set")

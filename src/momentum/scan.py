@@ -7,7 +7,7 @@ import pandas as pd
 
 from momentum.data import MarketData, session_fraction
 from momentum.indicators import enrich, rs_ratings
-from momentum.patterns import DETECTORS, Setup, scale, trend_template
+from momentum.patterns import DETECTORS, MA44, Setup, scale, trend_template
 
 MIN_RISK, MAX_RISK = 0.5, 12.0      # % between entry and stop that is worth showing
 MIN_TURNOVER = 5e7                  # Rs. 5 crore median daily turnover
@@ -79,7 +79,7 @@ def _candidate(symbol: str, frame: pd.DataFrame, setups: list[Setup], rs: Option
                info: Optional[pd.DataFrame]) -> Candidate:
     last, trend = frame.iloc[-1], trend_template(frame)
     rel_volume = float(last["RelVol"]) if np.isfinite(last["RelVol"]) else 0.0
-    setups = sorted(setups, key=lambda s: score(rs, trend, s, rel_volume), reverse=True)
+    setups = sorted(setups, key=lambda s: (s.kind != MA44, score(rs, trend, s, rel_volume)), reverse=True)
     known = info is not None and symbol in info.index
     return Candidate(
         symbol=symbol, company=str(info.at[symbol, "Company"]) if known else symbol,

@@ -21,6 +21,7 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.shared._httpx_utils import create_mcp_http_client
 from mcp.shared.auth import OAuthClientInformationFull, OAuthClientMetadata, OAuthToken
 
+from momentum.data import now_ist
 from momentum.paths import home
 
 logger = logging.getLogger(__name__)
@@ -98,6 +99,10 @@ def _free_port(preferred: Optional[int]) -> int:
 
 
 class KiteClient:
+    label = "MCP"
+    asks_approval = True        # every order is approved in the browser as well
+    explains = False            # many refusals arrive without Kite's reason
+
     def __init__(self, open_url: Callable[[str], object], url: str = URL, store: Optional[TokenStore] = None):
         self.url, self.open_url = url, open_url
         self.store = store or TokenStore()
@@ -116,6 +121,20 @@ class KiteClient:
         return self.session is not None and self._runner is not None and not self._runner.done()
 
     # -- login -------------------------------------------------------------------------------
+
+    def login_id(self) -> Optional[str]:
+        return self.store.access_token()
+
+    def has_login(self) -> bool:
+        return bool(self.store.access_token())
+
+    def fresh_login(self) -> bool:
+        """Whether the stored login is from after 6 am in India, when Kite ends all earlier ones."""
+        now = now_ist()
+        six = now.replace(hour=6, minute=0, second=0, microsecond=0)
+        if now < six:
+            six -= timedelta(days=1)
+        return self.has_login() and self.store.path.stat().st_mtime > six.timestamp()
 
     async def _on_redirect(self, url: str) -> None:
         if not self._connecting:

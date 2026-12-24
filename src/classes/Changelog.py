@@ -7,9 +7,15 @@
 
 from classes.ColorText import colorText
 
-VERSION = "3.1.0"
+VERSION = "3.2.0"
 
 changelog = colorText.BOLD + '[ChangeLog]\n' + colorText.END + colorText.BLUE + '''
+[3.2.0]
+1. Momentum terminal can connect through Zerodha's Kite CLI. It shows Kite's real reason when an order is refused, but Kite does NOT ask you to approve buys on this connection. The browser login (Kite MCP) stays as the fallback.
+2. The chart zooms and drags with the mouse, describes the candle under the pointer, and its last candle follows Kite's price in market hours.
+3. New 44 MA setup. It had no proven edge in our 8-year test and says so.
+4. The buy and stop + target confirmations are now a table.
+
 [3.1.0]
 1. New momentum terminal (./screenipy): ranked setups, candles with volume profile, position sizing, paper trades and Kite orders.
 2. Fixed VCP: a sorting bug made it accept pullbacks that were widening. It now requires tightening pullbacks and volume dry-up.

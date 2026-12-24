@@ -37,6 +37,7 @@ class FakeKite:
         self.orders, self.gtts, self.approvals, self.requests = [], [], {}, []
         self.tokens, self.logins = set(), 0
         self.positions, self.holdings = [], []
+        self.traded = "2026-12-23"
         self.login_ended = False        # the connection stays up, but every tool asks for a login
         self.remembered = False         # "place orders without asking"
         self.hang_after_place = False   # accept the order, then never answer
@@ -44,7 +45,16 @@ class FakeKite:
         self.gtt_hang = False
         self.gtt_needs_login = 0        # refuse GTTs until this many logins; everything else still works
         self.gtt_false_refusal = False  # place it, but answer that it failed
+        self.rest_token = None          # the login that Kite's REST API accepts
+        self.rest_hang = 0              # seconds: carry out the next write, then answer too late
+        self.rest_quotes = []           # when each quote was asked for
         self.delay = 0                  # seconds before answering a placement
+
+    def quote(self):
+        """Today's figures the way Kite reports them; `traded` is the day of the last trade."""
+        return {"last_price": self.price, "upper_circuit_limit": self.price * 1.2, "lower_circuit_limit": self.price * 0.8,
+                "ohlc": {"open": self.price - 1, "high": self.price + 2, "low": self.price - 3, "close": self.price - 1},
+                "volume": 123_456, "last_trade_time": f"{self.traded} 12:00:00"}
 
     # -- what the person would do in the browser
 
@@ -131,9 +141,7 @@ class FakeKite:
         if name == "orders":
             return await self.orders_tool(args)
         if name == "market":
-            return reply({"data": {i: {"last_price": self.price, "upper_circuit_limit": self.price * 1.2,
-                                       "lower_circuit_limit": self.price * 0.8}
-                                   for i in args["instruments"]}, "meta": {}})
+            return reply({"data": {i: self.quote() for i in args["instruments"]}, "meta": {}})
         if name == "portfolio":
             return reply({"equity": {"net": self.cash}, "commodity": {"net": 0}})
         if name == "gtt" and args["mode"] == "list":
@@ -150,6 +158,59 @@ class FakeKite:
                 await asyncio.sleep(30)
             return reply("Failed to place GTT order", True) if self.gtt_false_refusal else reply({"trigger_id": 77})
         return reply({"status": "ok", "session_id": "x"})
+
+    # -- the REST API behind Kite CLI, on the same account
+
+    async def rest(self, request):
+        def ok(data):
+            return JSONResponse({"status": "success", "data": data})
+
+        def no(kind, message, code=400):
+            return JSONResponse({"status": "error", "error_type": kind, "message": message, "data": None}, code)
+
+        path, method = request.path_params["path"], request.method
+        form = dict(await request.form()) if method == "POST" else {}
+        self.requests.append((f"{method} /{path}", form))
+        if not self.rest_token or not request.headers.get("authorization", "").endswith(f":{self.rest_token}"):
+            return no("TokenException", "Incorrect `api_key` or `access_token`.", 403)
+        if path == "user/margins":
+            return ok({"equity": {"net": self.cash}, "commodity": {"net": 0}})
+        if path == "quote":
+            self.rest_quotes.append(time.monotonic())
+            return ok({i: self.quote() for i in request.query_params.getlist("i")})
+        if path == "portfolio/positions":
+            return ok({view: [{k: v for k, v in p.items() if k != "view"} for p in self.positions if p["view"] == view]
+                       for view in ("net", "day")})
+        if path == "portfolio/holdings":
+            return ok(self.holdings)
+        if path == "orders":
+            return ok(self.orders)
+        if path == "gtt/triggers" and method == "GET":
+            return ok(self.gtts)
+        if path == "gtt/triggers":
+            if self.refuse:
+                return no("InputException", self.refuse)
+            condition, legs = json.loads(form["condition"]), json.loads(form["orders"])
+            self.gtts.append({"id": 77, "type": form["type"], "status": "active", "condition": condition, "orders": legs})
+            await asyncio.sleep(self.rest_hang)
+            return ok({"trigger_id": 77})
+        if path.startswith("orders/") and method == "GET":
+            rows = [o for o in self.orders if o["order_id"] == path.split("/")[1]]
+            return ok(rows) if rows else no("OrderException", "Couldn't find that `order_id`.", 404)
+        if path.startswith("orders/") and method == "POST":
+            if self.refuse:
+                return no("InputException", self.refuse)
+            order = self._place({**form, "quantity": int(form["quantity"]), "variety": path.split("/")[1]})
+            await asyncio.sleep(self.rest_hang)
+            return ok(order)
+        if path.startswith("orders/") and method == "DELETE":
+            order = next(o for o in self.orders if o["order_id"] == path.split("/")[2])
+            order["status"] = "CANCELLED"
+            return ok({"order_id": order["order_id"]})
+        if path == "session/token":
+            self.rest_token = None
+            return ok(True)
+        return no("GeneralException", f"no such page: {method} {path}", 404)
 
     # -- HTTP
 
@@ -209,7 +270,8 @@ class FakeKite:
         return Starlette(lifespan=lifespan, routes=[
             Route("/mcp", Mcp()), Route("/.well-known/oauth-protected-resource", resource),
             Route("/.well-known/oauth-authorization-server", issuer), Route("/register", register, methods=["POST"]),
-            Route("/authorize", authorize), Route("/token", token, methods=["POST"])])
+            Route("/authorize", authorize), Route("/token", token, methods=["POST"]),
+            Route("/{path:path}", self.rest, methods=["GET", "POST", "PUT", "DELETE"])])
 
     @contextlib.contextmanager
     def running(self):

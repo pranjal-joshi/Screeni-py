@@ -24,7 +24,7 @@ def enrich(bars: pd.DataFrame) -> pd.DataFrame:
     close, volume = out["Close"], out["Volume"]
     out["EMA10"] = close.ewm(span=10, adjust=False, min_periods=10).mean()
     out["EMA20"] = close.ewm(span=20, adjust=False, min_periods=20).mean()
-    for length in (50, 150, 200):
+    for length in (44, 50, 150, 200):
         out[f"SMA{length}"] = close.rolling(length).mean()
     out["RSI"] = rsi(close)
     out["ATR"] = atr(out)

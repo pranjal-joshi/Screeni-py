@@ -241,10 +241,36 @@ def detect_squeeze(bars: pd.DataFrame) -> Optional[Setup]:
     return Setup("Squeeze", "Waiting", pivot, float(bars["Low"].iloc[-10:].min()), quality, f"on for {run} days")
 
 
+MA44 = "44 MA"
+
+
+def detect_ma44(bars: pd.DataFrame) -> Optional[Setup]:
+    """Green candle that tests a rising 44-day average and closes above it.
+
+    After Siddharth Bhanushali's 44 MA strategy, from second-hand descriptions: "rising" and "near" have no
+    published definition, so those numbers are ours. In our 8-year test on Nifty 500 it did no better than
+    the same candle far from the average, and the usual stop at the candle's low did worse than this wider one.
+    """
+    if len(bars) < 80:
+        return None
+    last, average = bars.iloc[-1], bars["SMA44"]
+    now = float(average.iloc[-1])
+    slope = now / average.iloc[-21] - 1
+    if not (now > average.iloc[-6] > average.iloc[-11] and slope > 0.02 and last["Close"] > last["Open"]):
+        return None
+    if not (0.97 * now <= last["Low"] <= 1.01 * now and now < last["Close"] <= 1.05 * now):
+        return None
+    stop = float(bars["Low"].iloc[-2:].min() - 0.5 * last["ATR"])
+    quality = 0.5 * scale(slope, 0.02, 0.10) + 0.5 * scale(last["Close"] / now, 1.05, 1.0)
+    return Setup(MA44, "Waiting", float(last["High"]), stop, quality,
+                 f"44-day average up {slope * 100:.1f}% in a month. No proven edge in our 8-year test")
+
+
 DETECTORS = {
     "VCP": detect_vcp,
     "Breakout": detect_breakout,
     "Pocket Pivot": detect_pocket_pivot,
     "EMA Pullback": detect_pullback,
     "Squeeze": detect_squeeze,
+    MA44: detect_ma44,
 }
